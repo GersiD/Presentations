@@ -1,0 +1,711 @@
+\documentclass{beamer}
+
+\usepackage{mpemath}
+\usepackage{subcaption}
+\usepackage[normalem]{ulem}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{bbm}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,matrix,calc,fit,backgrounds,shapes.geometric,shapes.misc,shapes.symbols,decorations.pathreplacing,shadows,patterns}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+\usepackage{fontawesome5}
+\usepackage{qrcode}
+
+% *** Styles ***
+\usetheme{Singapore}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercovered{invisible}
+% (no professionalfonts: math is sans, like the text, matching the AI_Pres look)
+\setbeamertemplate{footline}[frame number]
+
+% *** Shared palette: one color per idea, used on every slide ***
+\colorlet{lbecolor}{NavyBlue}        % logistic Bellman error / Q-REPS
+\colorlet{sqcolor}{BrickRed}         % squared Bellman error / DQN
+\colorlet{repscolor}{Plum}           % original REPS
+\colorlet{learnercolor}{teal}        % learner (theta player)
+\colorlet{samplercolor}{Sepia}       % sampler (z player)
+\colorlet{primalcolor}{RoyalBlue}    % primal LP / occupancy measures
+\colorlet{dualcolor}{BurntOrange}    % dual LP / value functions
+\colorlet{goodcolor}{ForestGreen}
+\colorlet{badcolor}{BrickRed}
+\colorlet{dimcolor}{gray!40}
+\colorlet{addcolor}{RoyalBlue}               % terms added relative to the previous slide
+\colorlet{addcolortwo}{ForestGreen}           % terms added on the Regularize and Relax slide
+\newcommand{\added}[2][addcolor]{{\color{#1}#2}}
+\colorlet{azerocolor}{Cerulean}               % tiny MDP: action a0 (the Q-value we vary)
+\colorlet{aonecolor}{Goldenrod!85!black}      % tiny MDP: action a1 (held fixed)
+\colorlet{targetcolor}{Gray!75!black}                 % frozen target Q_k (Q-learning derivation)
+
+% \tok[color]{text}: inline rounded token/label chip
+\newcommand{\tok}[2][gray]{\tikz[baseline=(t.base)]\node[draw=#1,rounded corners=2pt,inner sep=2pt,fill=#1!10](t){\strut\texttt{#2}};}
+\tikzset{
+  atok/.style={draw=#1, fill=#1!10, rounded corners=2pt, inner sep=2pt, text height=1.6ex, text depth=0.4ex, font=\ttfamily\footnotesize},
+  atok/.default=gray,
+  pbox/.style={draw=#1, fill=#1!12, thick, rounded corners=3pt, minimum height=0.9cm, minimum width=1.6cm, align=center, font=\footnotesize},
+  pbox/.default=gray,
+  parrow/.style={-{Stealth[length=5pt]}, thick},
+}
+% \punch{text}: one big centered statement filling the frame
+\newcommand{\punch}[1]{\vfill\centering{\LARGE\bfseries #1\par}\vfill}
+
+% *** Cards, rows and tiles (same look as the AI_Pres deck) ***
+\usepackage[most]{tcolorbox}
+\usepackage[noend]{algpseudocode}   % Algorithm 1/2 boxes
+\algrenewcommand\algorithmicindent{1.2em}
+\tcbset{
+  deckcard/.style={enhanced, colframe=#1, colback=#1!8, boxrule=0.8pt, arc=4pt,
+    left=6pt, right=6pt, top=2pt, bottom=3pt, before skip=3pt, after skip=3pt,
+    before upper={\setlength{\abovedisplayskip}{3pt}\setlength{\belowdisplayskip}{3pt}%
+  \setlength{\abovedisplayshortskip}{1pt}\setlength{\belowdisplayshortskip}{3pt}}},
+}
+% card[color]{title}: rounded tinted box with a bold colored header
+\newtcolorbox{card}[2][gray]{deckcard=#1, title={#2}, coltitle=#1, colbacktitle=#1!8,
+fonttitle=\small\bfseries, titlerule=0pt, toptitle=3pt, bottomtitle=-1pt}
+% eqtcard[color]{title}: a titled card whose body is one display equation
+\newtcolorbox{eqtcard}[2][gray]{deckcard=#1, title={#2}, coltitle=#1, colbacktitle=#1!8,
+fonttitle=\small\bfseries, titlerule=0pt, toptitle=3pt, bottomtitle=-1pt, ams equation*, top=0pt, bottom=2pt}
+% plaincard[color]: the same box without a header
+\newtcolorbox{plaincard}[1][gray]{deckcard=#1}
+% eqcard[color]: centered key equation; the body is math (equation*), no $...$
+\newtcolorbox{eqcard}[1][gray]{deckcard=#1, ams equation*, top=0pt, bottom=2pt}
+\tikzset{
+  % one line of a list: rounded tinted row with its icon on the left
+  lrow/.style={draw=#1, fill=#1!8, thick, rounded corners=4pt, minimum height=0.75cm,
+    text width=9.4cm, inner xsep=6pt, align=left, font=\small, anchor=west,
+  execute at begin node={\hyphenpenalty=10000}},
+  lrow/.default=gray,
+  licon/.style={font=\normalsize, text=#1, anchor=east},
+  licon/.default=gray,
+  % comparison-table row: tinted full-width band, method name on the left
+  mrow/.style={draw=#1, fill=#1!8, thick, rounded corners=4pt, minimum width=10.4cm, minimum height=0.8cm},
+  mname/.style={font=\small\bfseries, text=#1, anchor=west},
+}
+% \paperfig[width]{page}{trim}: crop a figure straight out of the paper PDF
+\newcommand{\paperfig}[3][\linewidth]{\includegraphics[width=#1,page=#2,trim=#3,clip]{logistic_q_learning_arxiv.pdf}}
+% \cmark / \xmark: table check marks
+\newcommand{\cmark}{\textcolor{goodcolor}{\faCheck}}
+\newcommand{\xmark}{\textcolor{badcolor}{\faTimes}}
+
+% *** Notation (follows the paper) ***
+\newcommand{\X}{\mathcal{S}}        % state space (lab notation)
+\newcommand{\A}{\mathcal{A}}
+\newcommand{\Phid}{\Phi^{\mathsf{T}}}
+\newcommand{\marg}[1]{#1_{\X}}      % state marginal: \marg{\mu}(s) = \sum_a \mu(s,a)
+\newcommand{\KL}[2]{D\left(#1 \,\middle\|\, #2\right)}
+\newcommand{\CKL}[2]{H\left(#1 \,\middle\|\, #2\right)}
+\newcommand{\LBE}{\textcolor{lbecolor}{\mathcal{G}}}
+\newcommand{\eLBE}{\textcolor{lbecolor}{\widehat{\mathcal{G}}}}
+\renewcommand{\I}[1]{\mathbbm{1}\left\{#1\right\}}   % indicator: blackboard 1 (overrides mpemath)
+
+\title{Logistic Q-Learning}
+\subtitle{Bas-Serrano, Curi, Krause \& Neu (AISTATS 2021)}
+\author{Gersi Doko}
+\institute{Department of Computer Science \\ University of New Hampshire}
+\date{}
+
+\AtBeginSection[]{
+  \begin{frame}
+    \vfill
+    \centering
+    {\huge\bf \insertsection}%
+    \vfill
+  \end{frame}
+}
+
+\begin{document}
+
+\frame{\titlepage}
+
+% Q-learning = one SGD step on the squared Bellman error with the target frozen at Q_k
+\begin{frame}
+  \frametitle{Q-Learning}
+  \vfill
+  \begin{eqcard}
+    \textcolor{sqcolor}{\ell(Q)} = \tfrac12\bigl(r + \gamma\max_{a'}\textcolor{targetcolor}{Q_k}(s',a') - Q(s,a)\bigr)^2
+  \end{eqcard}
+  \vfill
+  \uncover<2->{%
+    \[
+      -\frac{\partial\textcolor{sqcolor}{\ell}}{\partial Q(s,a)} = r + \gamma\max_{a'}\textcolor{targetcolor}{Q_k}(s',a') - Q(s,a)
+  \]}
+  \vfill
+  \uncover<3->{%
+    \begin{card}[lbecolor]{Gradient descent on $\ell$, step size $\alpha$}
+      \[
+        \begin{aligned}
+          Q(s,a) &\leftarrow Q(s,a) - \alpha\,\frac{\partial\textcolor{sqcolor}{\ell}}{\partial Q(s,a)} \\
+          &= Q(s,a) + \alpha\bigl(r + \gamma\max_{a'}\textcolor{targetcolor}{Q_k}(s',a') - Q(s,a)\bigr)
+        \end{aligned}
+      \]
+  \end{card}}
+  \vfill
+  \uncover<4->{%
+    \centering
+    {\bfseries $\textcolor{targetcolor}{Q_k} = Q$ every step $\Rightarrow$ Q-learning\\[2pt]
+  $\textcolor{targetcolor}{Q_k}$ = target network $\Rightarrow$ DQN\par}}
+  \vfill
+\end{frame}
+
+% ======================================================================
+\section{The Problem}
+% ======================================================================
+
+\begin{frame}
+  \frametitle{Squared Bellman Error}
+  \vfill
+  \begin{eqcard}[sqcolor]
+    Q_{k+1} = \argmin_{Q \in \mathcal{Q}} \;
+    \textcolor{sqcolor}{\norm{r + \gamma P^{\mathsf{T}}V_Q - Q}^2_{\mu_k}},
+    \quad V_Q(s) = \max_a Q(s,a)
+  \end{eqcard}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \foreach \name [count=\i] in {DQN, TRPO, SAC, A3C, TD3, MPO, POLITEX} {
+      \node[atok=sqcolor] at ({1.45*(\i-4)}, 0) {\name};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% --- section-local helpers (prefix: tiny) ---
+% tiny MDP: one state, actions a0/a1 both self-loop, r = 0, gamma = 0.9,
+% Q_{a1} = 5 held fixed, Q_{a0} varies; V = max(Q_{a0}, Q_{a1})
+\pgfmathdeclarefunction{tinyDz}{1}{\pgfmathparse{0.9*max(#1,5)-#1}}  % Delta_{a0}
+\pgfmathdeclarefunction{tinyDo}{1}{\pgfmathparse{0.9*max(#1,5)-5}}   % Delta_{a1}
+\pgfplotsset{
+  tinyaxis/.style={
+    width=8.4cm, height=5.2cm, axis lines=left, clip=false,
+    xmin=3.5, xmax=6.5, samples=301, domain=3.5:6.5,
+    xlabel={$Q_{a_0}$}, xlabel style={font=\footnotesize},
+    ticklabel style={font=\scriptsize},
+  },
+}
+\tikzset{
+  tinylab/.style={font=\footnotesize, anchor=west, inner sep=2pt},
+  tinykink/.style={dashed, gray},
+}
+
+\begin{frame}
+  \frametitle{Tiny MDP}
+  \small
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \node[circle, draw, very thick, minimum size=1.1cm] (s) {$s_0$};
+    \draw[parrow, azerocolor] (s) to[out=115, in=155, looseness=7]
+      node[above left, align=center] {$a_0$\\[-1pt]{\footnotesize$r = 0$}} (s);
+    \draw[parrow, aonecolor] (s) to[out=-25, in=-65, looseness=7]
+      node[below right, align=center] {$a_1$\\[-1pt]{\footnotesize$r = 0$}} (s);
+    \node[below left=2pt and 6pt of s, font=\footnotesize] {$\gamma = 0.9$};
+  \end{tikzpicture}\par\medskip
+  fix $\textcolor{aonecolor}{Q_{a_1}} = 5$, \ vary $\textcolor{azerocolor}{Q_{a_0}}$\par
+  \vfill
+  \tcbset{grow to left by=8pt, grow to right by=8pt}% this equation is wider than the text block
+  \begin{eqcard}[sqcolor]
+    \begin{aligned}
+      \textcolor{sqcolor}{\text{loss}}
+      &= \tfrac12\bigl(\underbrace{r + \gamma\max(\textcolor{azerocolor}{Q_{a_0}}, \textcolor{aonecolor}{Q_{a_1}}) - \textcolor{azerocolor}{Q_{a_0}}}_{\textcolor{azerocolor}{\Delta_{a_0}}}\bigr)^2
+      + \tfrac12\bigl(\underbrace{r + \gamma\max(\textcolor{azerocolor}{Q_{a_0}}, \textcolor{aonecolor}{Q_{a_1}}) - \textcolor{aonecolor}{Q_{a_1}}}_{\textcolor{aonecolor}{\Delta_{a_1}}}\bigr)^2
+    \end{aligned}
+  \end{eqcard}
+\end{frame}
+
+\begin{frame}
+  \frametitle{Bellman Error}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[tinyaxis, ymin=-1, ymax=1.1, ylabel={$\Delta$}, ylabel style={font=\footnotesize}]
+      \fill[badcolor!8] (axis cs:3.5,-1) rectangle (axis cs:6.5,0);
+      \draw[gray] (axis cs:3.5,0) -- (axis cs:6.5,0);
+      \draw[tinykink] (axis cs:5,-1) -- (axis cs:5,1.1);
+      \node[font=\scriptsize, text=gray, fill=white, inner sep=1pt, align=center, anchor=north]
+      at (axis cs:5,1.1) {$\max$ switches\\$a_1 \to a_0$};
+      \addplot[azerocolor, very thick] {tinyDz(x)};
+      \addplot[aonecolor, very thick] {tinyDo(x)};
+      \node[tinylab, text=azerocolor] at (axis cs:6.5,-0.65) {$\Delta_{a_0}$};
+      \node[tinylab, text=aonecolor] at (axis cs:6.5,0.85) {$\Delta_{a_1}$};
+      \fill (axis cs:5,-0.5) circle (2pt);
+    \end{axis}
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}
+  \frametitle{Squared Bellman Error}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[tinyaxis, ymin=0, ymax=0.75, ylabel={$\Delta^2$}, ylabel style={font=\footnotesize}]
+      \draw[tinykink] (axis cs:5,0) -- (axis cs:5,0.75);
+      \addplot[azerocolor, thick, densely dashed, domain=3.64:6.5] {tinyDz(x)^2};
+      \addplot[aonecolor, thick, densely dashed, domain=3.5:6.45] {tinyDo(x)^2};
+      \node[tinylab, text=azerocolor] at (axis cs:6.5,0.42) {$\Delta_{a_0}^2$};
+      \node[tinylab, text=aonecolor] at (axis cs:6.45,0.68) {$\Delta_{a_1}^2$};
+      \only<2->{
+        \addplot[sqcolor, ultra thick] {0.5*tinyDz(x)^2 + 0.5*tinyDo(x)^2};
+        \node[tinylab, text=sqcolor] at (axis cs:6.5,0.555) {\textbf{loss}};
+      }
+    \end{axis}
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}
+  \frametitle{Squared Bellman Error Problem}
+  \begin{columns}[c]
+    \begin{column}{0.44\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[tinyaxis, width=5.0cm, height=4.0cm, ymin=0, ymax=0.75,
+          ylabel={\textcolor{sqcolor}{loss}}, ylabel style={font=\footnotesize}]
+          \draw[tinykink] (axis cs:5,0) -- (axis cs:5,0.75);
+          \addplot[sqcolor, ultra thick] {0.5*tinyDz(x)^2 + 0.5*tinyDo(x)^2};
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \begin{card}[sqcolor]{Squared Bellman error}
+        \begin{itemize}
+          \item[\xmark] \textcolor{badcolor}{not convex}, even with a table of $Q$-values
+          \item[\xmark] \textcolor{badcolor}{unbounded gradients}
+          \item[\xmark] \textcolor{badcolor}{biased} empirical estimate\\
+            {\footnotesize $\E{\cdot \mid s,a}$ sits inside the square}
+          \item[\xmark] \textcolor{badcolor}{not derived} from MDP theory
+        \end{itemize}
+      \end{card}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% problems (left card) next to the workaround each one forced (right card), row by row
+\begin{frame}
+  \frametitle{Squared Bellman Error Problem}
+  \vfill
+  \centering
+  \begin{tikzpicture}[
+      cell/.style={anchor=west, text width=4.1cm, align=left, font=\small, inner sep=2pt,
+      execute at begin node={\hyphenpenalty=10000}},
+      sep/.style={gray!40, thin},
+    ]
+    % card backgrounds
+    \draw[sqcolor, fill=sqcolor!8, thick, rounded corners=4pt] (0,0.45) rectangle (5.0,-4.95);
+    \draw[gray, fill=gray!8, thick, rounded corners=4pt] (5.4,0.45) rectangle (10.4,-4.95);
+    \node[anchor=west, font=\small\bfseries, text=sqcolor] at (0.15,0.15) {Problem};
+    \node[anchor=west, font=\small\bfseries, text=gray!80!black] at (5.55,0.15) {``Trick''};
+    \foreach \y in {-0.2, -1.45, -2.7, -3.95} {
+      \draw[sep] (0.15,\y) -- (4.85,\y);
+      \draw[sep] (5.55,\y) -- (10.25,\y);
+    }
+    % rows
+    \foreach \y/\p/\f in {
+      -0.825/{\textcolor{badcolor}{not convex}, even with a table of $Q$-values}/{freeze the target at $Q_k$},
+      -2.075/{\textcolor{badcolor}{unbounded gradients}}/{gradient clipping / Huber loss},
+      -3.325/{\textcolor{badcolor}{biased} estimate: $\E{\cdot \mid s,a}$ inside the square}/{freeze the target},
+    -4.45/{\textcolor{badcolor}{not derived} from MDP theory}/{hand-tuned stability tricks}} {
+      \node[font=\small] at (0.35,\y) {\xmark};
+      \node[cell] at (0.6,\y) {\p};
+      \node[cell, text width=4.5cm] at (5.6,\y) {\f};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+\section{The LP View of MDPs}
+% ======================================================================
+
+\begin{frame}
+  \frametitle{Linear Program}
+  \small
+  \begin{card}[gray]{Notation}
+    \renewcommand{\arraystretch}{1.35}
+    \begin{tabular}{@{}>{\bfseries}l@{\enskip}l@{}}
+      \textcolor{primalcolor}{occupancy} &
+      $\textcolor{primalcolor}{\mu}(s,a) = (1-\gamma)\,\E{\sum_{t\ge0}\gamma^t \I{(s_t,a_t)=(s,a)}}$ \\
+      marginal & $\marg{\mu}(s) = \sum_a \mu(s,a)$ \\
+      rewards & $r_a \in \Real^{|\X|}$, \ $r = (r_{a_1}, \dots, r_{a_{|\A|}}) \in \Real^{|\X||\A|}$ \\
+      transitions & $(P_a)_{s',s} = P(s'\mid s,a)$, \ $P = [P_{a_1} \cdots P_{a_{|\A|}}] \in \Real^{|\X|\times|\X||\A|}$
+    \end{tabular}
+  \end{card}
+
+  \vfill
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{card}[primalcolor]{Primal {\normalfont(Manne, 1960)}}
+        \centering
+        $\displaystyle
+        \begin{aligned}
+          \max_{\mu \ge 0} \;& \dotp{\mu}{r} \\
+          \text{s.t.}\;& \marg{\mu} = \gamma P\mu + (1-\gamma)\,p_0
+        \end{aligned}$\par
+      \end{card}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{card}[dualcolor]{Dual}
+        \centering
+        $\displaystyle
+        \begin{aligned}
+          \min_{V} \;& (1-\gamma)\dotp{p_0}{V} \\
+          \text{s.t.}\;& V \ge r_a + \gamma P_a^{\mathsf{T}}V \quad \forall a
+        \end{aligned}$\par
+      \end{card}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Split Constraint}
+  \vfill
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.51\textwidth}
+      \begin{card}[primalcolor]{Primal}
+        \centering
+        $\displaystyle
+        \begin{aligned}
+          \max_{\mu,\, d \ge 0} \;& \dotp{\mu}{r} \\
+          \text{s.t.}\;& \marg{d} = \gamma P\mu + (1-\gamma)\,p_0 \\
+          & d = \mu
+        \end{aligned}$\par
+      \end{card}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \begin{card}[dualcolor]{Dual}
+        \centering
+        $\displaystyle
+        \begin{aligned}
+          \min_{V,\, Q} \;& (1-\gamma)\dotp{p_0}{V} \\
+          \text{s.t.}\;& \textcolor{dualcolor}{Q}_a = r_a + \gamma P_a^{\mathsf{T}}V \quad \forall a \\
+          & V \ge Q_a \quad \forall a
+        \end{aligned}$\par
+      \end{card}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{REPS}
+  \small
+  \begin{eqcard}[repscolor]
+    \begin{aligned}
+      \mu_{k+1} = \argmax_{\mu \ge 0} \;& \dotp{\mu}{r} \added{{}- \tfrac{1}{\eta}\KL{\mu}{\mu_k}} \\
+      \text{s.t.}\;& \added{\Phid} \marg{\mu} = \added{\Phid}\bigl(\gamma P\mu + (1-\gamma)\,p_0\bigr)
+    \end{aligned}
+  \end{eqcard}
+  % \only (not \pause) so the purple box sits centered alone, then moves up as boxes appear
+  \only<2->{%
+    \begin{plaincard}[goodcolor]
+      \begin{itemize}
+        \item[\cmark] a natural convex loss for $V_\theta = \Phi\theta$ (the dual)
+        \item[\cmark] mirror descent $\Rightarrow$ $\mu_k \to \mu\opt$
+        \item[\cmark] simple closed-form update, with $\delta_\theta = r + \gamma \textcolor{badcolor}{P^{\mathsf{T}}} V_\theta - V_\theta$:
+          \[
+            \mu_{k+1}(s,a) = \frac{\mu_k(s,a)\, e^{\eta\delta_\theta(s,a)}}{\sum_{s',a'} \mu_k(s',a')\, e^{\eta\delta_\theta(s',a')}}
+          \]
+      \end{itemize}
+  \end{plaincard}}
+  \only<3->{%
+    \begin{plaincard}[badcolor]
+      \begin{itemize}
+        \item[\xmark] but the update needs the transition model $\textcolor{badcolor}{P}$, and so does running the policy
+        \item[\xmark] empirical loss is biased ($\E{\cdot}$ inside an exponent)
+      \end{itemize}
+  \end{plaincard}}
+\end{frame}
+
+\begin{frame}
+  \frametitle{Why Q-REPS}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \foreach \x/\h in {4.2/convex loss, 7.0/model-free policy, 9.6/guarantees}
+    \node[font=\small\bfseries] at (\x, 0.75) {\h};
+    \foreach \y/\c/\n/\a/\b/\d in {0/sqcolor/DQN/\xmark/\cmark/\xmark, -1/repscolor/REPS/\cmark/\xmark/\cmark} {
+      \node[mrow=\c] at (5.4, \y) {};
+      \node[mname=\c] at (0.6, \y) {\n};
+      \node at (4.2, \y) {\a};
+      \node at (7.0, \y) {\b};
+      \node at (9.6, \y) {\d};
+    }
+    \uncover<2->{
+      \node[mrow=lbecolor, very thick] at (5.4, -2) {};
+      \node[mname=lbecolor] at (0.6, -2) {Q-REPS};
+      \foreach \x in {4.2, 7.0, 9.6} \node at (\x, -2) {\cmark};
+    }
+  \end{tikzpicture}
+  \vfill
+  \uncover<2->{{\bfseries Q-REPS = REPS + a Q-function that falls out of the LP}}
+  \vfill
+\end{frame}
+
+% ======================================================================
+\section{Q-REPS}
+% ======================================================================
+
+\begin{frame}
+  \frametitle{Q-REPS}
+  \small
+  \vfill
+  \begin{eqcard}[lbecolor]
+    \begin{aligned}
+      \max_{\mu,\, d \in \Delta(\X\times\A)} \;& \dotp{\mu}{r}
+      \added[addcolortwo]{{}- \tfrac{1}{\eta}\KL{\mu}{\mu_0}
+      - \tfrac{1}{\alpha}\CKL{d}{d_0}} \\
+      \text{s.t.}\;& \marg{d} = \gamma P\mu + (1-\gamma)\,p_0 \\
+      & \added[addcolortwo]{\Phid} d = \added[addcolortwo]{\Phid} \mu
+    \end{aligned}
+  \end{eqcard}
+  \vfill
+  \begin{plaincard}[addcolortwo]
+    \begin{itemize}
+      \item $\KL{\mu}{\mu_0} = \sum_{s,a} \mu(s,a)\log\frac{\mu(s,a)}{\mu_0(s,a)}$
+      \item $\CKL{d}{d_0} = \sum_{s,a} d(s,a)\log\frac{\pi_d(a\mid s)}{\pi_{d_0}(a\mid s)}$
+    \end{itemize}
+  \end{plaincard}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Solution}
+  \small
+  \tcbset{before skip=1pt, after skip=1pt}
+  \vfill
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.56\textwidth}
+      \begin{eqtcard}[gray]{Logistic value function, $Q_\theta = \Phi\theta$}
+        V_\theta(s) = \frac{1}{\alpha}\log\sum_a \pi_0(a\mid s)\, e^{\alpha Q_\theta(s,a)}
+      \end{eqtcard}
+    \end{column}
+    \begin{column}{0.41\textwidth}
+      \begin{eqtcard}[gray]{Bellman error}
+        \Delta_\theta = r + \gamma P^{\mathsf{T}}V_\theta - Q_\theta
+      \end{eqtcard}
+    \end{column}
+  \end{columns}
+  \vfill
+  \uncover<2->{%
+    \begin{eqtcard}[goodcolor]{The optimum}
+      \begin{aligned}
+        \mu\opt(s,a) &= \frac{\mu_0(s,a)\, e^{\eta\Delta_{\theta\opt}(s,a)}}{\sum_{s',a'}\mu_0(s',a')\, e^{\eta\Delta_{\theta\opt}(s',a')}} \\
+        \pi_{d\opt}(a\mid s) &= \pi_0(a\mid s)\, \textcolor{goodcolor}{e^{\alpha\left(Q_{\theta\opt}(s,a) - V_{\theta\opt}(s)\right)}}
+      \end{aligned}
+  \end{eqtcard}}
+  \vfill
+  \uncover<3->{%
+    \begin{eqtcard}[lbecolor]{where $\theta\opt$ minimizes the logistic Bellman error}
+      \LBE(\theta) = \frac{1}{\eta}\log\sum_{s,a}\mu_0(s,a)\, e^{\eta\Delta_\theta(s,a)} + (1-\gamma)\dotp{p_0}{V_\theta}
+  \end{eqtcard}}
+  \vfill
+  \uncover<4->{%
+    \centering
+  \textcolor{goodcolor}{\bfseries softmax policy in $Q$, no model needed to act}\par}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Why ``Logistic''?}
+  \vfill
+  \begin{eqcard}[lbecolor]
+    \LBE(\theta) = \frac{1}{\eta}\underbrace{\log\sum_{s,a}\mu_0(s,a)\, e^{\eta\Delta_\theta(s,a)}}_{\text{log-sum-exp, like the logistic loss}} + (1-\gamma)\dotp{p_0}{V_\theta}
+  \end{eqcard}
+  \vfill
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{card}[lbecolor]{Logistic}
+        \begin{itemize}
+          \item[\cmark] convex in $Q$ (and $\theta$)
+          \item[\cmark] $(\alpha+\eta)$-smooth
+          \item[\cmark] $\norm{\nabla_Q \LBE}_1 \le 2$
+        \end{itemize}
+      \end{card}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{card}[sqcolor]{Squared}
+        \begin{itemize}
+          \item[\xmark] non-convex
+          \item[\xmark] non-smooth ($\max$ in $V_Q$)
+          \item[\xmark] unbounded gradients
+        \end{itemize}
+      \end{card}
+    \end{column}
+  \end{columns}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Policy Iteration}
+  \small
+  \vfill
+  \begin{card}[lbecolor]{Algorithm 1: Q-REPS}
+    \begin{algorithmic}
+      \State initialize $\pi_0$
+      \For{$k = 1, \dots, K$}
+        \State \textcolor{lbecolor}{policy evaluation:} $\theta_k \approx \argmin_\theta \LBE_k(\theta)$ \hfill {\footnotesize Q-REPS-Eval}
+        \State policy update: $\pi_{k+1}(a\mid s) = \dfrac{\pi_k(a\mid s)\, e^{\alpha Q_k(s,a)}}{\sum_{a'} \pi_k(a'\mid s)\, e^{\alpha Q_k(s,a')}}$
+      \EndFor
+      \State \Return $\pi_K$
+    \end{algorithmic}
+  \end{card}
+  \vfill
+\end{frame}
+
+% ======================================================================
+\section{Learning from Samples}
+% ======================================================================
+
+\begin{frame}
+  \frametitle{Empirical Loss}
+  Run $\pi_k$ for $T$ steps, collect $\tau^k_T = (S^k_t, A^k_t, S^k_{t+1})_{t=1}^T$, $(S^k_t, A^k_t) \sim d_k$:
+  \[
+    \widehat\Delta_\theta(s,a,s') = r(s,a) + \gamma V_\theta(s') - Q_\theta(s,a)
+  \]
+  \begin{eqcard}[lbecolor]
+    \eLBE_k(\theta) = \frac{1}{\eta}\log\left(\frac{1}{T}\sum_{t=1}^T e^{\eta\widehat\Delta_\theta(S^k_t, A^k_t, S^k_{t+1})}\right) + (1-\gamma)\dotp{p_0}{V_\theta}
+  \end{eqcard}
+  \vfill
+  \begin{plaincard}[badcolor]
+    \begin{itemize}
+      \item still \textcolor{badcolor}{biased}: $\E{\cdot \mid s,a}$ over $s'$ sits inside an exponent
+      \item but the bias is $O(\eta)$
+      \item[$\Rightarrow$] strong regularization (small $\eta$) controls it
+      \item[$\Rightarrow$] trade-off: smaller $\eta$ means less bias but slower convergence
+    \end{itemize}
+  \end{plaincard}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Saddle-Point Game}
+  \small
+  Donsker--Varadhan: $\min_\theta \eLBE_k(\theta) = \min_\theta \max_{z\in\Delta_T} \mathcal{L}_k(\theta, z)$,
+  \tcbset{grow to left by=8pt, grow to right by=8pt}% this equation is wider than the text block
+  \begin{eqcard}[gray]
+    \mathcal{L}_k(\theta, z) = \sum_t z(t)\left(\widehat\Delta_\theta(S^k_t, A^k_t, S^k_{t+1}) - \tfrac{1}{\eta}\log\left(T z(t)\right)\right) + (1-\gamma)\dotp{p_0}{V_\theta}
+  \end{eqcard}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \node[pbox=learnercolor, minimum width=3.6cm, minimum height=1.4cm] (L) at (-3,0)
+    {\textbf{Learner} $\min_\theta$\\{\scriptsize SGD on $\mathcal{L}_k(\cdot, z_{k,j})$}};
+    \node[pbox=samplercolor, minimum width=3.6cm, minimum height=1.4cm] (S) at (3,0)
+    {\textbf{Sampler} $\max_z$\\{\scriptsize exponentiated gradient on $z$}};
+    \draw[parrow, samplercolor] (S.north west) to[bend right=20]
+    node[above, font=\scriptsize] {transition $I \sim z_{k,j}$} (L.north east);
+    \draw[parrow, learnercolor] (L.south east) to[bend right=20]
+    node[below, font=\scriptsize] {Bellman errors $\widehat\Delta_{\theta_{k,j}}$} (S.south west);
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}
+  \frametitle{MinMax-Q-REPS}
+  \small
+  \tcbset{before skip=2pt, after skip=2pt}
+  \vfill
+  \begin{card}[learnercolor]{Learner: $\theta$-step, unbiased gradient (Prop.~3)}
+    \centering
+    $I\sim z,\quad \bar S\sim p_0,\quad A'\sim\pi_\theta(\cdot\mid S^k_{I+1}),\quad \bar A\sim\pi_\theta(\cdot\mid\bar S)$\par\smallskip
+    $\theta \leftarrow \theta - \beta\bigl(\gamma\,\phi(S^k_{I+1}, A') - \phi(S^k_I, A^k_I) + (1-\gamma)\,\phi(\bar S, \bar A)\bigr)$\par
+  \end{card}
+  \begin{card}[samplercolor]{Sampler: $z$-step, exponentiated gradient}
+    \centering
+    $z_{j+1}(t) \propto z_j(t)\, e^{\beta' h(t)},
+    \qquad h(t) = \widehat\Delta_\theta(S^k_t, A^k_t, S^k_{t+1}) - \tfrac{1}{\eta}\log\bigl(T z(t)\bigr)$\par
+  \end{card}
+  \vfill
+  \begin{card}[lbecolor]{Algorithm 2: MinMax-Q-REPS}
+    \begin{algorithmic}
+      \For{$k = 0, \dots, K-1$}
+        \State run $\pi_k$ for $T$ steps, collect $\tau^k_T$
+        \State \algorithmicfor\ $j = 1, \dots, J$: \textcolor{learnercolor}{$\theta$-step}, \textcolor{samplercolor}{$z$-step}
+        \State $\theta_k = \frac{1}{J}\sum_{j} \theta_{k,j}$
+        \State $\pi_{k+1}(a\mid s) \propto \pi_0(a\mid s)\, e^{\alpha\sum_{i=0}^k Q_{\theta_i}(s,a)}$
+      \EndFor
+      \State \Return $\pi_I$, $I \sim \mathrm{Unif}(K)$
+    \end{algorithmic}
+  \end{card}
+  \vfill
+\end{frame}
+
+% ======================================================================
+\section{Experiments}
+% ======================================================================
+
+\begin{frame}
+  \frametitle{Results}
+  % paper's Fig. 1 without its legend (redrawn below in one row) so the plots can span the full slide
+  \vfill
+  \centering
+  \makebox[\linewidth]{\paperfig[0.97\paperwidth]{8}{62 595 141 72}}
+  \par\medskip
+  \begin{tikzpicture}[font=\footnotesize, every node/.style={anchor=west}]
+    \definecolor{mplblue}{HTML}{1F77B4}\definecolor{mplred}{HTML}{D62728}
+    \definecolor{mplpurple}{HTML}{9467BD}\definecolor{mplgray}{HTML}{7F7F7F}
+    \definecolor{mplbrown}{HTML}{8C564B}
+    \foreach \x/\c/\d/\n in {0/mplblue/solid/\textbf{Q-REPS}, 2.2/mplred/dashed/DQN,
+    4.1/mplpurple/densely dotted/PPO, 6.0/mplgray/dashdotted/REPS, 8.0/mplbrown/densely dashdotted/VMPO} {
+      \draw[\c, \d, line width=1.2pt] (\x,0) -- (\x+0.6,0);
+      \node at (\x+0.65,0) {\n};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+\section{Takeaways}
+% ======================================================================
+
+\begin{frame}
+  \frametitle{Limitations}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \foreach \y/\icon/\t in {
+      0/\faRedo/{sampling from the \emph{discounted} occupancy measure needs resets},
+      -1/\faDatabase/{policy keeps $\sum_{i\le k} Q_{\theta_i}$: hard to store for deep nets},
+    -2/\faSlidersH/{best sampler update (best response vs.\ incremental) is problem dependent}} {
+      \node[licon=badcolor] at (-0.15, \y) {\icon};
+      \node[lrow=badcolor] at (0, \y) {\t};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Takeaways}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \foreach \y/\icon/\t in {
+      0/\faSitemap/{Split the LP constraint $\Rightarrow$ Q-function as a dual variable},
+      -1.2/\faExchange*/{Donsker--Varadhan $\Rightarrow$ min-max game},
+    -2.4/\faCompass/{Principled Q-learning from MDP theory}} {
+      \node[licon=lbecolor] at (-0.15, \y) {\icon};
+      \node[lrow=lbecolor] at (0, \y) {\t};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Thank You}
+  \vfill
+  \centering
+  \qrcode[height=3cm]{https://github.com/sebascuri/qreps}
+  \par\medskip
+  {\small\faGithub\ \texttt{github.com/sebascuri/qreps}}
+  \vfill
+  {\Large Questions?}
+  \vfill
+\end{frame}
+
+\end{document}
