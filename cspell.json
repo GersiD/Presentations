@@ -1,0 +1,6 @@
+{
+  "dictionaryDefinitions": [
+    { "name": "project", "path": "./.project-dict.txt", "addWords": true }
+  ],
+  "dictionaries": ["project"]
+}

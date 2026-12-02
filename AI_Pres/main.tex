@@ -1,0 +1,1160 @@
+\documentclass{beamer}
+
+\usepackage{mpemath}
+\usepackage{subcaption}
+\usepackage[normalem]{ulem}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{bbm}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,matrix,calc,fit,backgrounds,shapes.geometric,shapes.misc,shapes.symbols,decorations.pathreplacing,shadows,patterns}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+\usepackage{fontawesome5}
+\usepackage{listings}
+
+% *** Styles ***
+\usetheme{Singapore}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercovered{invisible}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{footline}[frame number]
+
+% *** Code listings ***
+\lstdefinestyle{py}{
+  language=Python,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{NavyBlue}\bfseries,
+  commentstyle=\color{Gray}\itshape,
+  stringstyle=\color{BrickRed},
+  showstringspaces=false,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{lightgray},
+  columns=fullflexible,
+  keepspaces=true,
+}
+\lstset{style=py}
+
+% *** Shared palette: one color per idea, used on every slide ***
+\colorlet{llmcolor}{BurntOrange}     % the LLM / Claude
+\colorlet{svmcolor}{NavyBlue}        % embed + classical classifier (LLSVM)
+\colorlet{minilmcolor}{teal}         % MiniLM embedder
+\colorlet{gemmacolor}{Plum}          % EmbeddingGemma 2 embedder
+\colorlet{goodcolor}{ForestGreen}
+\colorlet{badcolor}{BrickRed}
+\colorlet{querycolor}{RoyalBlue}     % shopper query (Amazon section)
+\colorlet{prodcolor}{Sepia}          % product listing (Amazon section)
+\colorlet{hamcolor}{ForestGreen}
+\colorlet{spamcolor}{BrickRed}
+\colorlet{joycolor}{Goldenrod!85!black}
+\colorlet{sadnesscolor}{RoyalBlue}
+\colorlet{angercolor}{Red}
+\colorlet{fearcolor}{Gray}
+\colorlet{lovecolor}{RubineRed}
+\colorlet{surprisecolor}{Orange}
+\colorlet{dimcolor}{gray!40}         % greyed-out blocks (use as a style argument; gray!40 there mixes wrong)
+
+% \tok[color]{text}: inline rounded token/label chip
+\newcommand{\tok}[2][gray]{\tikz[baseline=(t.base)]\node[draw=#1,rounded corners=2pt,inner sep=2pt,fill=#1!10](t){\strut\texttt{#2}};}
+\tikzset{
+  % same chip as \tok, for use inside a tikzpicture
+  atok/.style={draw=#1, fill=#1!10, rounded corners=2pt, inner sep=2pt, text height=1.6ex, text depth=0.4ex, font=\ttfamily\footnotesize},
+  atok/.default=gray,
+  % pipeline box
+  pbox/.style={draw=#1, fill=#1!12, thick, rounded corners=3pt, minimum height=0.9cm, minimum width=1.6cm, align=center, font=\footnotesize},
+  pbox/.default=gray,
+  parrow/.style={-{Stealth[length=5pt]}, thick},
+}
+% \punch{text}: one big centered statement filling the frame
+\newcommand{\punch}[1]{\vfill\centering{\LARGE\bfseries #1\par}\vfill}
+
+% *** Agent additions (append-only, one line per package/macro needed by a section) ***
+\usepackage{qrcode}
+\usepackage{anyfontsize} % exact \fontsize{18}/{30}/{36} for icons, no size-substitution warnings
+
+\title{LLSVM}
+\subtitle{Do You Really Need an LLM to Classify Text?}
+\author{Gersi Doko}
+\institute{Department of Computer Science \\ University of New Hampshire}
+\date{}
+
+\AtBeginSection[]{
+  \begin{frame}
+    \vfill
+    \centering
+    {\huge\bf \insertsection}%
+    \vfill
+  \end{frame}
+}
+
+\begin{document}
+
+\frame{\titlepage}
+
+% ======================================================================
+% 01-amazon
+% ======================================================================
+
+\section*{The Problem}
+
+% *** Section macros (prefix \amz) ***
+\tikzset{
+  amzcard/.style={draw=prodcolor, fill=prodcolor!5, thick, rounded corners=3pt},
+}
+% search bar with the (made-up) student's query, centered at (0,0)
+\newcommand{\amzSearch}{
+  \node[draw=querycolor, thick, rounded corners=8pt, fill=white,
+  minimum width=9.6cm, minimum height=0.75cm] (sb) at (0,0) {};
+  \node[text=querycolor, anchor=west] at ($(sb.west)+(0.25,0)$) {\faSearch};
+  \node[anchor=west, font=\small] at ($(sb.west)+(0.8,0)$)
+  {career fair outfit};
+  \node[text=querycolor, anchor=east] at ($(sb.east)+(-0.25,0)$) {\faShoppingCart};
+}
+% \amzCard{name}{x}{picture}{title}: one product listing card
+\newcommand{\amzCard}[4]{
+  \begin{scope}[shift={(#2,0)}]
+    \draw[amzcard] (-1.22,-0.8) rectangle (1.22,-3.3);
+    \fill[white] (-1.0,-1.0) rectangle (1.0,-2.2);
+    \node at (0,-1.6) {#3};
+    \node[font=\scriptsize, align=center, text=black!85] at (0,-2.75) {#4};
+    \coordinate (#1) at (0,-3.3);
+  \end{scope}
+}
+% the four made-up search results
+\newcommand{\amzCards}{
+  \amzCard{c1}{-4.05}{\textcolor{prodcolor}{\fontsize{30}{30}\selectfont\faUserTie}}{Slim-Fit Suit\\Navy, 2-Piece}
+  \amzCard{c2}{-1.35}{\textcolor{RubineRed}{\fontsize{30}{30}\selectfont\faTshirt}}{Polo Shirt\\Business Casual}
+  \amzCard{c3}{1.35}{\textcolor{gray}{\fontsize{30}{30}\selectfont\faFlag}}{Career Fair\\Table Banner}
+  \amzCard{c4}{4.05}{\textcolor{NavyBlue!70}{\fontsize{30}{30}\selectfont\faBriefcase}}{Leather\\Briefcase}
+}
+\tikzset{
+  amzmatch/.style={atok=goodcolor, text=goodcolor!70!black},
+  amzpartial/.style={atok=Goldenrod, draw=Goldenrod!80!black, text=Goldenrod!35!black},
+  amzno/.style={atok=badcolor, text=badcolor},
+}
+
+% *** Frames ***
+
+\begin{frame}
+  \frametitle{You're an Online Retailer}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \path (-5.3,0.5) rectangle (5.3,-3.4); % reserve space on every overlay
+    \amzSearch
+    \only<2->{\amzCards}
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Did We Give Them What They Wanted?}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \path (-5.3,0.5) rectangle (5.3,-5.1); % reserve space on every overlay
+    \amzSearch
+    \amzCards
+    \node[amzmatch, below=4pt of c1] {\faCheck\ match};
+    \node[amzpartial, below=4pt of c2] {\faAdjust\ partial};
+    \node[amzno, below=4pt of c3] {\faTimes\ no};
+    \node[amzpartial, below=4pt of c4] {\faAdjust\ partial};
+    \only<2->{
+      \node[atok=querycolor] (q) at (-4.5,-4.65) {query};
+      \node[font=\large] (plus) at (-3.75,-4.65) {$+$};
+      \node[atok=prodcolor, anchor=west] (p) at (-3.45,-4.65) {product};
+      \node[pbox, minimum width=0.9cm, minimum height=0.7cm] (f) at (-0.6,-4.65) {\Large ?};
+      \draw[parrow] (p.east) -- (f.west);
+      \node[amzmatch, anchor=west] (l1) at (0.85,-4.65) {\faCheck\ match};
+      \node[amzpartial, right=3pt of l1] (l2) {\faAdjust\ partial};
+      \node[amzno, right=3pt of l2] (l3) {\faTimes\ no};
+      \node[draw=gray, dashed, rounded corners=4pt, inner sep=4pt, fit=(l1)(l3)] (set) {};
+      \draw[parrow] (f.east) -- (set.west);
+    }
+  \end{tikzpicture}
+  \vfill
+  \uncover<2->{\textbf{= text classification}}
+\end{frame}
+
+% --- section-local helpers (prefix: setup) ---
+% example message chip (a label chip sits to its right), dataset card, embedding cell
+\tikzset{
+  setupmsg/.style={draw=gray!60, fill=gray!5, rounded corners=2pt, inner sep=3pt,
+  font=\scriptsize, align=flush left, text width=3.35cm, anchor=north west},
+  setupcard/.style={draw=#1, fill=#1!4, very thick, rounded corners=6pt,
+  minimum width=5.2cm, minimum height=5.5cm, anchor=north west},
+  setuplab/.style={atok=#1, font=\ttfamily\scriptsize, anchor=west},
+  setupcell/.style={minimum width=0.1cm, minimum height=0.45cm, inner sep=0pt, anchor=west},
+}
+
+% =====================================================================
+\begin{frame}
+  \frametitle{Two Datasets}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    % ---------------- SMS Spam card ----------------
+    \node[setupcard=hamcolor] (smscard) at (0,0) {};
+    \node[anchor=north west, font=\small\bfseries] at (0.2,-0.15) {\faSms\ SMS Spam};
+    \node[anchor=north east, font=\scriptsize, text=gray] at (5.0,-0.2) {2 classes};
+    % class balance of the train split (522 of 4,136 are spam, ~13%)
+    \fill[hamcolor!35]  (0.2,-0.85) rectangle (4.394,-1.3);
+    \fill[spamcolor!45] (4.394,-0.85) rectangle (5.0,-1.3);
+    \draw[gray] (0.2,-0.85) rectangle (5.0,-1.3);
+    \node[font=\tiny] at (2.297,-1.075) {ham};
+    \node[font=\tiny, inner sep=0pt] at (4.697,-1.075) {spam};
+    % examples (real messages from the test split)
+    \node[setupmsg] (s1) at (0.2,-1.7) {Good evening! How are you?};
+    \node[setuplab=hamcolor] at ([xshift=3pt]s1.east) {ham};
+    \node[setupmsg] (s2) at ([yshift=-5pt]s1.south west) {PRIVATE! Your 2003 Account Statement for 078};
+    \node[setuplab=spamcolor] at ([xshift=3pt]s2.east) {spam};
+    % train / test split
+    \fill[gray!25] (0.2,-4.35) rectangle (4.04,-4.95);
+    \fill[gray!55] (4.04,-4.35) rectangle (5.0,-4.95);
+    \draw[gray] (0.2,-4.35) rectangle (5.0,-4.95);
+    \node[font=\scriptsize] at (2.12,-4.65) {\textbf{4,136} train};
+    \node[font=\tiny, align=center, inner sep=0pt] at (4.52,-4.65) {\textbf{1,035}\\test};
+
+    % ---------------- Emotion card ----------------
+    \node[setupcard=joycolor] (emocard) at (5.6,0) {};
+    \node[anchor=north west, font=\small\bfseries] at (5.8,-0.15) {\faTwitter\ Emotion};
+    \node[anchor=north east, font=\scriptsize, text=gray] at (10.6,-0.2) {6 classes};
+    % class balance of the train split (16,000 tweets; cumulative counts)
+    \foreach \a/\b/\c in {0/5362/joycolor, 5362/10028/sadnesscolor, 10028/12187/angercolor,
+    12187/14124/fearcolor, 14124/15428/lovecolor, 15428/16000/surprisecolor} {
+      \fill[\c!45] ({5.8 + 4.8*(\a/16000)},-0.85) rectangle ({5.8 + 4.8*(\b/16000)},-1.3);
+    }
+    \draw[gray] (5.8,-0.85) rectangle (10.6,-1.3);
+    \foreach \m/\cls in {2681/joy, 7695/sadness, 11107/anger, 13155/fear, 14776/love} {
+      \node[font=\tiny, inner sep=0pt] at ({5.8 + 4.8*(\m/16000)},-1.075) {\cls};
+    }
+    \draw[surprisecolor, thick] ({5.8 + 4.8*(15714/16000)},-1.3) -- ++(0,-0.15);
+    \node[font=\tiny, text=surprisecolor, anchor=north east, inner sep=1pt] at ({5.8 + 4.8*(15714/16000) + 0.05},-1.4) {surprise};
+    % examples (real tweets from the test split)
+    \node[setupmsg] (e1) at (5.8,-1.7) {i feel ecstatic and light as air};
+    \node[setuplab=joycolor] at ([xshift=3pt]e1.east) {joy};
+    \node[setupmsg] (e2) at ([yshift=-5pt]e1.south west) {i look and feel miserable};
+    \node[setuplab=sadnesscolor] at ([xshift=3pt]e2.east) {sadness};
+    \node[setupmsg] (e3) at ([yshift=-5pt]e2.south west) {i shouldnt feel threatened by that};
+    \node[setuplab=fearcolor] at ([xshift=3pt]e3.east) {fear};
+    % train / test split
+    \fill[gray!25] (5.8,-4.35) rectangle (9.64,-4.95);
+    \fill[gray!55] (9.64,-4.35) rectangle (10.6,-4.95);
+    \draw[gray] (5.8,-4.35) rectangle (10.6,-4.95);
+    \node[font=\scriptsize] at (7.72,-4.65) {\textbf{16,000} train};
+    \node[font=\tiny, align=center, inner sep=0pt] at (10.12,-4.65) {\textbf{4,000}\\test};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+% Two candidate methods: 1 (ask an LLM) is active, 2 (LLSVM) is greyed out until later
+% (styles with #1 must live outside the frame body)
+\tikzset{
+  mcard/.style={draw=#1, fill=#1!8, very thick, rounded corners=6pt, minimum width=4.6cm, minimum height=4.2cm},
+  mnum/.style={circle, fill=#1, text=white, font=\bfseries, minimum size=0.65cm, inner sep=0pt},
+}
+\begin{frame}
+  \frametitle{How to Classify Text?}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    % ---- 1: ask an LLM ----
+    \node[mcard=llmcolor] (m1) at (-2.7, 0) {};
+    \node[mnum=llmcolor] at (m1.north west) {1};
+    \node[text=llmcolor, font=\fontsize{36}{36}\selectfont] at (-2.7, 0.65) {\faRobot};
+    \node[font=\large\bfseries] at (-2.7, -0.55) {Ask an LLM};
+    \node[font=\scriptsize, align=center] at (-2.7, -1.35) {send each text to a chatbot,\\read back the label};
+    % ---- 2: LLSVM (greyed out) ----
+    \node[mcard=dimcolor, text=gray!50] (m2) at (2.7, 0) {};
+    \node[mnum=dimcolor] at (m2.north west) {2};
+    \node[text=gray!40, font=\fontsize{36}{36}\selectfont] at (2.7, 0.65) {\faLaptop};
+    \node[text=gray!50, font=\large\bfseries] at (2.7, -0.55) {LLSVM};
+    \node[text=gray!50, font=\scriptsize, align=center] at (2.7, -1.35) {embed each text,\\let an SVM pick the label};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Method 1: Ask an LLM}
+  \vfill
+  \centering
+  \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize}]
+    \path (-5.3,1.3) rectangle (5.3,-3.9); % reserve space on every overlay
+    % <1> one LLM, all three tasks: product match, spam, emotion
+    \only<1>{
+      \node[pbox=llmcolor, minimum width=1.5cm, minimum height=4.4cm, line width=1.2pt] (llm3) at (-0.4,-1.05)
+      {{\fontsize{18}{18}\selectfont\textcolor{llmcolor}{\faRobot}}\\[1pt]\bfseries LLM};
+      % product search: query + product -> match / partial / no
+      \node[atok=querycolor, anchor=east] (pq) at (-1.9,0.8) {career fair outfit};
+      \node[atok=prodcolor, anchor=east] (pp) at (-1.9,0.3) {Slim-Fit Suit};
+      \node[amzmatch, line width=1.2pt, minimum width=1.15cm] (pm) at (1.75,0.55) {match};
+      \node[amzpartial, opacity=0.5, minimum width=1.15cm] (pa) at (3.05,0.55) {partial};
+      \node[amzno, opacity=0.5, minimum width=1.15cm] (pn) at (4.35,0.55) {no};
+      \node[draw=gray, dashed, rounded corners=4pt, inner sep=4pt, fit=(pm)(pn)] (pset) {};
+      \draw[parrow] (pq.east) -- (pq.east -| llm3.west);
+      \draw[parrow] (pp.east) -- (pp.east -| llm3.west);
+      \draw[parrow] (llm3.east |- pset.west) -- (pset.west);
+      % spam: message -> ham / spam
+      \node[atok, anchor=east] (st) at (-1.9,-1.0) {PRIVATE! Your 2003\dots};
+      \node[atok=hamcolor, opacity=0.5, minimum width=1.15cm] (sh) at (1.75,-1.0) {ham};
+      \node[atok=spamcolor, line width=1.2pt, minimum width=1.15cm] (ss) at (3.05,-1.0) {spam};
+      \node[draw=gray, dashed, rounded corners=4pt, inner sep=4pt, fit=(sh)(ss)] (sset) {};
+      \draw[parrow] (st.east) -- (st.east -| llm3.west);
+      \draw[parrow] (llm3.east |- sset.west) -- (sset.west);
+      % emotion: tweet -> one of 6 labels
+      \node[atok, anchor=east] (et) at (-1.9,-2.6) {missed my train again};
+      \foreach \lab/\c/\x/\y in {joy/joycolor/0/0, sadness/sadnesscolor/1/0, anger/angercolor/2/0,
+      fear/fearcolor/0/1, love/lovecolor/1/1, surprise/surprisecolor/2/1} {
+        \node[atok=\c, minimum width=1.15cm, opacity=0.5] (e\lab) at (1.75 + 1.3*\x, -2.35 - 0.5*\y) {\lab};
+      }
+      \node[atok=sadnesscolor, minimum width=1.15cm, line width=1.2pt] at (esadness) {sadness};
+      \node[draw=gray, dashed, rounded corners=4pt, inner sep=4pt, fit=(ejoy)(esurprise)] (eset) {};
+      \draw[parrow] (et.east) -- (et.east -| llm3.west);
+      \draw[parrow] (llm3.east |- eset.west) -- (eset.west);
+    }
+    % <2-> zoom in on one task: emotion
+    \only<2->{
+      \node[atok] (txt) at (-3.75,0) {missed my train again};
+      \node[pbox=gray, minimum width=1.3cm] (pr) at (-1.2,0) {\faIcon{file-alt}\\prompt};
+      \node[pbox=llmcolor, minimum width=1.5cm, minimum height=1.3cm, line width=1.2pt] (llm) at (0.8,0)
+      {{\fontsize{18}{18}\selectfont\textcolor{llmcolor}{\faRobot}}\\[1pt]\bfseries LLM};
+      % the 6 emotion labels; the LLM answers sadness
+      \foreach \lab/\c/\x/\y in {joy/joycolor/0/0, sadness/sadnesscolor/1/0, anger/angercolor/0/1,
+      fear/fearcolor/1/1, love/lovecolor/0/2, surprise/surprisecolor/1/2} {
+        \node[atok=\c, minimum width=1.3cm, opacity=0.5] (l\lab) at (3.1 + 1.45*\x, 0.5 - 0.5*\y) {\lab};
+      }
+      \node[atok=sadnesscolor, minimum width=1.3cm, line width=1.2pt] at (lsadness) {sadness};
+      \node[draw=gray, dashed, rounded corners=4pt, inner sep=4pt, fit=(ljoy)(lsadness)(lsurprise)] (set) {};
+      \draw[parrow] (txt) -- (pr);
+      \draw[parrow] (pr) -- (llm);
+      \draw[parrow] (llm.east) -- (set.west);
+    }
+    \only<2->{
+      % every text is one LLM call
+      \foreach \c in {0,...,11} {
+        \node[text=gray, font=\footnotesize] at (-4.0+0.5*\c,-1.9) {\faCommentDots};
+        \draw[-{Stealth[length=3pt]}, gray!60] (-4.0+0.5*\c,-2.1) -- (-4.0+0.5*\c,-2.35);
+        \node[text=llmcolor!80, font=\footnotesize] at (-4.0+0.5*\c,-2.6) {\faRobot};
+      }
+      \node[font=\large] at (2.4,-2.25) {$\cdots$};
+      \node[font=\footnotesize, anchor=west] at (-4.25,-3.3) {4,000 tweets $\to$ \textcolor{llmcolor}{4,000 LLM calls}};
+    }
+    \only<3->{
+      \node[text=badcolor, font=\Huge] at (3.5,-2.6) {\faClock};
+      \node[text=badcolor, font=\Huge] at (4.7,-2.6) {\faDollarSign};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+% 02-idea
+% ======================================================================
+
+\section*{LLSVM}
+
+% *** Section macros (prefix: idea) ***
+\tikzset{
+  % show a node/path only on the given overlays, keeping its space reserved
+  ideaon/.style={ideaalt={#1{}{opacity=0, text opacity=0, fill opacity=0, draw opacity=0}}},
+  ideaalt/.code args={<#1>#2#3}{\alt<#1>{\pgfkeysalso{#2}}{\pgfkeysalso{#3}}},
+  ideaham/.style={circle, fill=hamcolor, draw=white, line width=0.3pt, inner sep=0pt, minimum size=5pt},
+  ideaspam/.style={rectangle, fill=spamcolor, draw=white, line width=0.3pt, inner sep=0pt, minimum size=4.6pt},
+  ideasv/.style={circle, draw=black, thick, inner sep=0pt, minimum size=9pt},
+}
+% one cell of the embedding vector: \ideacell{y}{shade}
+\newcommand{\ideacell}[2]{\draw[svmcolor, fill=svmcolor!#2] (-0.15,#1) rectangle (0.15,#1+0.22);}
+% the shared toy points of the lineup panels
+\newcommand{\ideapoints}{%
+  \addplot[only marks, mark=*, mark size=1.3pt, mark options={fill=hamcolor, draw=white, line width=0.2pt}] table {data/02-idea-points-a.dat};
+  \addplot[only marks, mark=square*, mark size=1.2pt, mark options={fill=spamcolor, draw=white, line width=0.2pt}] table {data/02-idea-points-b.dat};
+}
+\newcommand{\ideapanel}[2]{% #1 file stem, #2 name
+  \nextgroupplot[xlabel={#2}]
+  \addplot graphics[xmin=-1.6, xmax=2.6, ymin=-1.6, ymax=1.1] {imgs/02-idea-#1.png};
+  \addplot[svmcolor, thick] table {data/02-idea-#1-boundary.dat};
+}
+
+% ---------------------------------------------------------------------------
+% <1> the pipeline
+% <2> frozen vs. trained + cost per text
+\begin{frame}
+  \frametitle{Method 2: LLSVM}
+  \vfill
+  \centering
+  \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize}]
+    \node[atok] (txt) at (0, 0) {missed my train again};
+    \node[pbox=svmcolor, right=6mm of txt, minimum width=1.5cm] (emb) {Embedding\\[-1pt]Model\\[-1pt]{\tiny $\sim$22M params}};
+    \draw[parrow] (txt) -- (emb);
+    % the embedding: a column of colored cells
+    \begin{scope}[shift={($(emb.east) + (0.9, -1.09)$)}]
+      \foreach \y/\v in {0/70, 0.22/15, 0.44/45, 0.66/5, 1.3/30, 1.52/85, 1.74/10, 1.96/55} {\ideacell{\y}{\v}}
+      \foreach \y in {0.97, 1.09, 1.21} {\fill[svmcolor] (0, \y) circle (0.025);}
+      \coordinate (vw) at (-0.15, 1.09);
+      \coordinate (ve) at (0.15, 1.09);
+      \node[font=\scriptsize, text=svmcolor, anchor=north] (vlab) at (0, -0.08) {$\in \Real^{384}$};
+    \end{scope}
+    \draw[parrow] (emb.east) -- (vw);
+    \node[pbox=svmcolor, minimum width=1.1cm] (svm) at ($(ve) + (1.45, 0)$) {SVM};
+    \draw[parrow] (ve) -- (svm);
+    \node[atok=sadnesscolor, line width=1pt, right=5mm of svm] (lab) {sadness};
+    \draw[parrow] (svm) -- (lab);
+    % frozen vs trained
+    \node[font=\scriptsize, text=svmcolor, align=center, above=2mm of emb, ideaon=<2->] {\faSnowflake\\off-the-shelf, frozen};
+    \node[font=\scriptsize, text=goodcolor, align=center, above=2mm of svm, ideaon=<2->] {\faLaptop\\trained in seconds};
+    \draw[goodcolor, very thick, rounded corners=3pt, ideaon=<2->] ($(svm.south west) + (-0.08, -0.08)$) rectangle ($(svm.north east) + (0.08, 0.08)$);
+    % cost per text
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}, thick, ideaon=<2->]
+    ($(emb.west |- vlab.south) + (0, -0.15)$) -- ($(lab.east |- vlab.south) + (0, -0.15)$)
+    node[midway, below=6pt, font=\small, align=center] {\faClock\ $\sim$5 ms per text \qquad \faDollarSign\ no per-call cost};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+% Roadmap: the pipeline has two parts, explained one at a time
+% <1> full pipeline  <2> step 1: the embedding  <3> step 2: the SVM
+\begin{frame}
+  \frametitle{Two Steps}
+  \vfill
+  \centering
+  \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize},
+      stepnum/.style={circle, fill=svmcolor, text=white, font=\bfseries\small, minimum size=0.6cm, inner sep=0pt},
+    stepring/.style={draw=svmcolor, very thick, rounded corners=5pt, inner sep=4pt}]
+    \node[atok] (txt) at (0, 0) {missed my train again};
+    \node[pbox=svmcolor, right=4mm of txt, minimum width=1.5cm] (emb) {Embedding\\[-1pt]Model\\[-1pt]{\tiny $\sim$22M params}};
+    \draw[parrow] (txt) -- (emb);
+    % the embedding: a column of colored cells
+    \begin{scope}[shift={($(emb.east) + (0.9, -1.09)$)}]
+      \foreach \y/\v in {0/70, 0.22/15, 0.44/45, 0.66/5, 1.3/30, 1.52/85, 1.74/10, 1.96/55} {\ideacell{\y}{\v}}
+      \foreach \y in {0.97, 1.09, 1.21} {\fill[svmcolor] (0, \y) circle (0.025);}
+      \coordinate (vw) at (-0.15, 1.09);
+      \coordinate (ve) at (0.15, 1.09);
+      \coordinate (vtop) at (0.15, 2.18);
+      \node[font=\scriptsize, text=svmcolor, anchor=north] (vlab) at (0, -0.08) {384 numbers};
+    \end{scope}
+    \draw[parrow] (emb.east) -- (vw);
+    \node[pbox=svmcolor, minimum width=1.1cm] (svm) at ($(ve) + (1.9, 0)$) {SVM};
+    \draw[parrow] (ve) -- (svm);
+    \node[atok=sadnesscolor, line width=1pt, right=4mm of svm] (lab) {sadness};
+    \draw[parrow] (svm) -- (lab);
+    % step 1: the embedding
+    \node[stepring, fit=(emb)(vtop)(vlab), ideaon=<2->] (r1) {};
+    \node[stepnum, ideaon=<2->] at (r1.north) {1};
+    \node[font=\small, text=svmcolor, align=center, anchor=north, ideaon=<2->] (c1) at ([yshift=-2mm]r1.south) {\textbf{Embed}\\text $\to$ numbers};
+    % step 2: the SVM
+    \node[stepring, fit=(svm)(lab)(svm |- vtop)(svm |- vlab.south), ideaon=<3->] (r2) {};
+    \node[stepnum, ideaon=<3->] at (r2.north) {2};
+    \node[font=\small, text=svmcolor, align=center, anchor=north, ideaon=<3->] at (r2.south |- c1.north) {\textbf{Classify}\\numbers $\to$ label};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+% 03-geometry
+% ======================================================================
+
+\section*{Step 1: Embed}
+% Data: scripts/geometry_project.py -> data/geometry_{sms,emotion}_2d.csv, data/geometry_macros.tex
+\input{data/geometry_macros}
+\pgfplotsset{
+  geoaxis/.style={
+    width=11.4cm, height=7.7cm,
+    xtick=\empty, ytick=\empty, axis line style={black!25},
+    clip=false, enlargelimits=0.04,
+  },
+}
+\tikzset{
+  geodot/.style={mark=*, mark size=1.1pt, draw opacity=0, fill opacity=0.6, #1},
+  geolab/.style={font=\footnotesize\bfseries, text=#1!70!black, fill=white, fill opacity=0.85, text opacity=1, inner sep=1pt, rounded corners=1pt},
+  geochip/.style={atok=#1, font=\ttfamily\tiny, text height=, text depth=, align=left, fill=white},
+  geopin/.style={draw=black, thick},
+  geoarrow/.style={-{Stealth[length=4pt]}, #1},
+}
+
+% ---------------------------------------------------------------------------
+% Method 2 pipeline recap: every block greyed out except the embedding (embedder + vector)
+\begin{frame}
+  \frametitle{Step 1: Embed the Text}
+  \vfill
+  \centering
+  \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize}]
+    \node[atok=dimcolor, text=gray!55] (txt) at (0, 0) {missed my train again};
+    \node[pbox=svmcolor, right=6mm of txt, minimum width=1.5cm, line width=1.2pt] (emb) {Embedding\\[-1pt]Model\\[-1pt]{\tiny $\sim$22M params}};
+    \draw[parrow, gray!40] (txt) -- (emb);
+    % the embedding: a column of colored cells
+    \begin{scope}[shift={($(emb.east) + (0.9, -1.09)$)}]
+      \foreach \y/\v in {0/70, 0.22/15, 0.44/45, 0.66/5, 1.3/30, 1.52/85, 1.74/10, 1.96/55} {\ideacell{\y}{\v}}
+      \foreach \y in {0.97, 1.09, 1.21} {\fill[svmcolor] (0, \y) circle (0.025);}
+      \coordinate (vw) at (-0.15, 1.09);
+      \coordinate (ve) at (0.15, 1.09);
+      \coordinate (vtop) at (0.15, 2.18);
+      \node[font=\scriptsize, text=svmcolor, anchor=north] (vlab) at (0, -0.08) {384 numbers};
+    \end{scope}
+    \draw[parrow, svmcolor] (emb.east) -- (vw);
+    \node[pbox=dimcolor, text=gray!55, minimum width=1.1cm] (svm) at ($(ve) + (1.45, 0)$) {SVM};
+    \draw[parrow, gray!40] (ve) -- (svm);
+    \node[atok=dimcolor, text=gray!55, right=5mm of svm] (lab) {sadness};
+    \draw[parrow, gray!40] (svm) -- (lab);
+    % highlight the embedding block
+    \node[draw=svmcolor, very thick, rounded corners=5pt, inner sep=6pt, fit=(emb)(vtop)(vlab)] (hl) {};
+    \node[font=\small\bfseries, text=svmcolor, above=2mm of hl] {the embedding};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Meaning Becomes Geometry}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[geoaxis, xmin=-0.36, xmax=0.66, ymin=-0.4, ymax=0.62]
+      \addplot[scatter, only marks, scatter src=explicit symbolic,
+      scatter/classes={ham={geodot=hamcolor}, spam={geodot=spamcolor}}]
+      table[x=x, y=y, meta=label, col sep=comma] {data/geometry_sms_2d.csv};
+      \coordinate (dham) at (axis cs:\geoSmsTextHamX,\geoSmsTextHamY);
+      \coordinate (dspam) at (axis cs:\geoSmsTextSpamX,\geoSmsTextSpamY);
+      \coordinate (cham) at (axis cs:-0.34,0.6);
+      \coordinate (cspam) at (axis cs:0.66,0.6);
+      \coordinate (lham) at (axis cs:-0.30,-0.36);
+      \coordinate (lspam) at (axis cs:0.60,-0.36);
+    \end{axis}
+    % one real message per class, pinned to its dot
+    \draw[geopin] (dham) circle[radius=2.4pt];
+    \draw[geopin] (dspam) circle[radius=2.4pt];
+    \node[geochip=hamcolor, anchor=north west] (ham) at (cham) {Aight, lemme know what's up};
+    \node[geochip=spamcolor, anchor=north east] (spam) at (cspam) {Free Msg: get \dots\ ringtone\\TOTALLY FREE just reply GO \dots};
+    \draw[geoarrow=hamcolor] (ham.south) to[bend right=10] (dham);
+    \draw[geoarrow=spamcolor] (spam.south) to[bend left=10] (dspam);
+    \node[geolab=hamcolor, anchor=south west, font=\large\bfseries] at (lham) {ham};
+    \node[geolab=spamcolor, anchor=south east, font=\large\bfseries] at (lspam) {spam};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Emotion Is Messier}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[geoaxis, xmin=-3.5, xmax=4.1, ymin=-3.1, ymax=4.9]
+      \addplot[scatter, only marks, scatter src=explicit symbolic,
+        scatter/classes={
+          joy={geodot=joycolor}, love={geodot=lovecolor}, sadness={geodot=sadnesscolor},
+      anger={geodot=angercolor}, fear={geodot=fearcolor}, surprise={geodot=surprisecolor}}]
+      table[x=x, y=y, meta=label, col sep=comma] {data/geometry_emotion_2d.csv};
+      \coordinate (cJoy) at (axis cs:\geoEmoJoyX,\geoEmoJoyY);
+      \coordinate (cLove) at (axis cs:\geoEmoLoveX,\geoEmoLoveY);
+      \coordinate (cSadness) at (axis cs:\geoEmoSadnessX,\geoEmoSadnessY);
+      \coordinate (cAnger) at (axis cs:\geoEmoAngerX,\geoEmoAngerY);
+      \coordinate (cFear) at (axis cs:\geoEmoFearX,\geoEmoFearY);
+      \coordinate (cSurprise) at (axis cs:\geoEmoSurpriseX,\geoEmoSurpriseY);
+      \coordinate (dfear) at (axis cs:\geoEmoTextFearX,\geoEmoTextFearY);
+      \coordinate (djoy) at (axis cs:\geoEmoTextJoyX,\geoEmoTextJoyY);
+      \coordinate (dsad) at (axis cs:\geoEmoTextSadX,\geoEmoTextSadY);
+      \coordinate (tl) at (axis cs:-3.5,4.9);
+      \coordinate (tr) at (axis cs:4.1,3.2);
+      \coordinate (bl) at (axis cs:-3.5,-3.1);
+    \end{axis}
+    {
+      \node[geolab=joycolor, anchor=east] at (cJoy) {joy};
+      \node[geolab=lovecolor, anchor=north west] at (cLove) {love};
+      \node[geolab=sadnesscolor, anchor=east] at (cSadness) {sadness};
+      \node[geolab=angercolor, anchor=east] at (cAnger) {anger};
+      \node[geolab=fearcolor] at (cFear) {fear};
+      \node[geolab=surprisecolor] at (cSurprise) {surprise};
+    }
+    {
+      \draw[geopin] (dfear) circle[radius=2.4pt];
+      \draw[geopin] (djoy) circle[radius=2.4pt];
+      \draw[geopin] (dsad) circle[radius=2.4pt];
+      \node[geochip=fearcolor, anchor=north west] (tf) at (tl) {im feeling a little vulnerable};
+      \node[geochip=joycolor, anchor=north east] (tj) at (tr) {i feel very honoured\\to have been asked};
+      \node[geochip=sadnesscolor, anchor=south west] (ts) at (bl) {i am still feeling gloomy and down};
+      \draw[geoarrow=fearcolor] (tf.south) to[bend right=10] (dfear);
+      \draw[geoarrow=joycolor] (tj.south) to[bend left=10] (djoy);
+      \draw[geoarrow=sadnesscolor] (ts.north) to[bend left=10] (dsad);
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+% 03b-classifier
+% ======================================================================
+
+\section*{Step 2: Classify}
+
+% ---------------------------------------------------------------------------
+% Method 2 pipeline recap: every block greyed out except the SVM and its label
+\begin{frame}
+  \frametitle{Step 2: Pick the Label}
+  \vfill
+  \centering
+  \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize}]
+    \node[atok=dimcolor, text=gray!55] (txt) at (0, 0) {missed my train again};
+    \node[pbox=dimcolor, text=gray!55, right=6mm of txt, minimum width=1.5cm] (emb) {Embedding\\[-1pt]Model\\[-1pt]{\tiny $\sim$22M params}};
+    \draw[parrow, gray!40] (txt) -- (emb);
+    % the embedding, greyed out
+    \begin{scope}[shift={($(emb.east) + (0.9, -1.09)$)}]
+      \foreach \y/\v in {0/70, 0.22/15, 0.44/45, 0.66/5, 1.3/30, 1.52/85, 1.74/10, 1.96/55} {
+        \draw[dimcolor, fill=dimcolor!\v] (-0.15,\y) rectangle (0.15,\y+0.22);
+      }
+      \foreach \y in {0.97, 1.09, 1.21} {\fill[dimcolor] (0, \y) circle (0.025);}
+      \coordinate (vw) at (-0.15, 1.09);
+      \coordinate (ve) at (0.15, 1.09);
+      \node[font=\scriptsize, text=gray!55, anchor=north] (vlab) at (0, -0.08) {384 numbers};
+    \end{scope}
+    \draw[parrow, gray!40] (emb.east) -- (vw);
+    \node[pbox=svmcolor, minimum width=1.1cm, line width=1.2pt] (svm) at ($(ve) + (1.45, 0)$) {SVM};
+    \draw[parrow, svmcolor] (ve) -- (svm);
+    \node[atok=sadnesscolor, line width=1pt, right=5mm of svm] (lab) {sadness};
+    \draw[parrow, svmcolor] (svm) -- (lab);
+    % highlight the classifier
+    \node[draw=svmcolor, very thick, rounded corners=5pt, inner sep=6pt, fit=(svm)(lab)] (hl) {};
+    \node[font=\small\bfseries, text=svmcolor, above=2mm of hl] {the classifier};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+% Points are placed in a frame rotated by 25deg where the max-margin hyperplane
+% is u = 0 and the margins are u = +-1, so the geometry is exact: support
+% vectors sit on u = +-1 and every other point has |u| > 1.
+% (Hard-margin optimum check: alphas for SVs (1,-0.9), (1,1.4), (-1,0.6) solve
+% sum a_i y_i x_i || (1,0) with a_2 = 1.875 a_1 > 0.)
+% <1> points <2> many separating lines <3> max margin + support vectors
+\begin{frame}
+  \frametitle{Support Vector Machine}
+  \vfill
+  \centering
+  \begin{tikzpicture}[x=0.8cm, y=0.8cm]
+    \begin{scope}[rotate=25]
+      % candidate separators
+      \foreach \a/\b in {-0.7/0.6, 0.8/-0.5, -0.2/0.9, 0.5/-0.8} {
+        \draw[gray!60, thick, ideaon=<2>] (\a, -2.4) -- (\b, 2.4);
+      }
+      % max-margin hyperplane and margins
+      \fill[svmcolor!8, ideaon=<3->] (-1, -2.4) rectangle (1, 2.4);
+      \draw[svmcolor, very thick, ideaon=<3->] (0, -2.4) -- (0, 2.4);
+      \draw[svmcolor, thick, dashed, ideaon=<3->] (-1, -2.4) -- (-1, 2.4) (1, -2.4) -- (1, 2.4);
+      % points (u, v): ham u <= -1, spam u >= 1
+      \foreach \p in {(-1, 0.6), (-1.6, -0.5), (-2.2, 0.9), (-1.8, 1.9), (-2.6, -1.3), (-1.4, -1.7), (-2.9, 0.2), (-1.5, 1.2)} {
+        \node[ideaham] at \p {};
+      }
+      \foreach \p in {(1, -0.9), (1, 1.4), (1.6, 0.3), (2.3, -0.4), (1.9, 1.9), (2.7, 0.9), (1.7, -1.6), (2.5, -1.9), (3.0, 0.0)} {
+        \node[ideaspam] at \p {};
+      }
+      % support vectors
+      \foreach \p in {(-1, 0.6), (1, -0.9), (1, 1.4)} {
+        \node[ideasv, ideaon=<3->] at \p {};
+      }
+      \coordinate (sv) at (1, 1.4);
+    \end{scope}
+    \node[font=\scriptsize, ideaon=<3->, anchor=west] (svlab) at (2.6, 3.1) {support vectors};
+    \draw[-{Stealth[length=4pt]}, ideaon=<3->] (svlab.west) to[out=180, in=60] ($(sv) + (0.12, 0.2)$);
+    \node[font=\scriptsize, gray, ideaon=<2>] at (0, 3.2) {which line?};
+    \node[atok=hamcolor, font=\ttfamily\scriptsize, anchor=east] at (-2.6, 2.2) {ham};
+    \node[atok=spamcolor, font=\ttfamily\scriptsize, anchor=west] at (2.6, -2.2) {spam};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+% Same picture as above; a new message lands on the spam side of the line.
+% <1> new point "?"  <2> sides shaded, point labeled spam
+\begin{frame}
+  \frametitle{Classifying a New Message}
+  \vfill
+  \centering
+  \begin{tikzpicture}[x=0.8cm, y=0.8cm]
+    \begin{scope}[rotate=25]
+      % which side of the line
+      \fill[hamcolor!10, ideaon=<2->] (-3.4, -2.4) rectangle (0, 2.4);
+      \fill[spamcolor!10, ideaon=<2->] (0, -2.4) rectangle (3.4, 2.4);
+      \draw[svmcolor, very thick] (0, -2.4) -- (0, 2.4);
+      \draw[svmcolor, thick, dashed] (-1, -2.4) -- (-1, 2.4) (1, -2.4) -- (1, 2.4);
+      \foreach \p in {(-1, 0.6), (-1.6, -0.5), (-2.2, 0.9), (-1.8, 1.9), (-2.6, -1.3), (-1.4, -1.7), (-2.9, 0.2), (-1.5, 1.2)} {
+        \node[ideaham] at \p {};
+      }
+      \foreach \p in {(1, -0.9), (1, 1.4), (1.6, 0.3), (2.3, -0.4), (1.9, 1.9), (2.7, 0.9), (1.7, -1.6), (2.5, -1.9), (3.0, 0.0)} {
+        \node[ideaspam] at \p {};
+      }
+      % the new message
+      \node[diamond, draw=black, thick, inner sep=0pt, minimum size=11pt,
+      ideaalt={<2->{fill=spamcolor}{fill=white}}] (new) at (2.0, -1.0) {};
+    \end{scope}
+    \node[atok, font=\ttfamily\scriptsize, anchor=west] (msg) at (3.7, 0.9) {WIN a FREE cruise!};
+    \node[font=\scriptsize\bfseries, anchor=south] at (msg.north) {new message};
+    \draw[-{Stealth[length=4pt]}, thick] (msg.south west) to[out=200, in=60] (new.north east);
+    \node[atok=spamcolor, font=\ttfamily\scriptsize, anchor=north, ideaon=<2->] at ([yshift=-3mm]msg.south) {$\to$ spam};
+    \node[atok=hamcolor, font=\ttfamily\scriptsize, anchor=east] at (-2.6, 2.2) {ham};
+    \node[atok=spamcolor, font=\ttfamily\scriptsize, anchor=west] at (2.6, -2.2) {spam};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+% Boundaries are real fits on one toy 2D dataset (scripts/02-idea-lineup.py)
+\begin{frame}
+  \frametitle{Drop-In Replacements}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{groupplot}[
+        group style={group size=3 by 2, horizontal sep=3mm, vertical sep=9mm},
+        scale only axis, width=3.3cm, height=2.12cm,
+        xmin=-1.6, xmax=2.6, ymin=-1.6, ymax=1.1, enlargelimits=false,
+        ticks=none, axis line style={gray!60},
+        xlabel style={font=\footnotesize},
+        unbounded coords=jump,
+      ]
+      \ideapanel{kmeans}{k-means}
+      \addplot[scatter, only marks, point meta=explicit symbolic,
+      scatter/classes={0={mark=diamond*, mark size=3.2pt, fill=hamcolor, draw=black}, 1={mark=diamond*, mark size=3.2pt, fill=spamcolor, draw=black}}] table[meta=c] {data/02-idea-kmeans-centers.dat};
+      \ideapoints
+      \ideapanel{logreg}{logistic regression}
+      \ideapoints
+      \ideapanel{qda}{QDA}
+      \ideapoints
+      \ideapanel{linsvm}{linear SVM}
+      \addplot[svmcolor, dashed] table {data/02-idea-linsvm-margin-lo.dat};
+      \addplot[svmcolor, dashed] table {data/02-idea-linsvm-margin-hi.dat};
+      \ideapoints
+      \ideapanel{rbfsvm}{RBF SVM}
+      \ideapoints
+      \ideapanel{xgb}{XGBoost (trees)}
+      \ideapoints
+    \end{groupplot}
+  \end{tikzpicture}
+  \vfill
+  \vfill
+\end{frame}
+
+% ======================================================================
+% 04-setup
+% ======================================================================
+
+\section*{The Experiment}
+
+% =====================================================================
+% The experiment: LLSVM trains on the train split, Claude only gets a prompt,
+% both label the same held-out test texts, then we score them
+\begin{frame}
+  \frametitle{The Experiment}
+  \vfill
+  \centering
+  \begin{tikzpicture}[
+      xlab/.style={font=\scriptsize, text=gray!80!black, fill=white, inner sep=1pt},
+      xnote/.style={font=\tiny, text=gray, align=center},
+    ]
+    \node[pbox, minimum width=1.7cm, minimum height=1.2cm] (data) at (0,0) {\faDatabase\\each dataset};
+    \node[pbox, minimum width=1.7cm] (train) at (2.3, 1.1) {train split};
+    \node[pbox, minimum width=1.7cm] (test) at (2.3,-1.1) {test split};
+    \node[pbox=svmcolor, minimum width=2.4cm] (svm) at (5.6, 1.1) {\faLaptop\ \textbf{LLSVM}};
+    \node[pbox=llmcolor, minimum width=2.4cm] (llm) at (5.6,-1.1) {\faRobot\ \textbf{Claude}};
+    \node[pbox=goodcolor, minimum width=1.8cm, minimum height=1.2cm] (score) at (8.6,0) {\faBalanceScale\\\textbf{score}};
+    \node[xnote, above=2pt of svm] {2 embedders $\times$ 6 classifiers};
+    \node[xnote, below=2pt of llm] {zero-shot: never sees the train split};
+    \node[xnote, below=2pt of score] {accuracy $\cdot$ speed $\cdot$ cost};
+    \draw[parrow] (data) -- (train);
+    \draw[parrow] (data) -- (test);
+    \draw[parrow, svmcolor] (train) -- node[xlab, above] {learns} (svm);
+    \draw[parrow, svmcolor] (test) -- (svm);
+    \draw[parrow, llmcolor] (test) -- node[xlab, below] {labels} (llm);
+    \draw[parrow] (svm) -- (score);
+    \draw[parrow] (llm) -- (score);
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% =====================================================================
+% Recap of the "Two Datasets" slide before the experiments
+\begin{frame}
+  \frametitle{Recall: Two Datasets}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    % ---------------- SMS Spam card ----------------
+    \node[setupcard=hamcolor, minimum height=3.4cm] at (0,0) {};
+    \node[anchor=north west, font=\small\bfseries] at (0.2,-0.15) {\faSms\ SMS Spam};
+    \node[anchor=north east, font=\scriptsize, text=gray] at (5.0,-0.2) {2 classes};
+    \node[setuplab=hamcolor] (h) at (0.2,-1.25) {ham};
+    \node[setuplab=spamcolor] at ([xshift=4pt]h.east) {spam};
+    \fill[gray!25] (0.2,-2.25) rectangle (4.04,-2.85);
+    \fill[gray!55] (4.04,-2.25) rectangle (5.0,-2.85);
+    \draw[gray] (0.2,-2.25) rectangle (5.0,-2.85);
+    \node[font=\scriptsize] at (2.12,-2.55) {\textbf{4,136} train};
+    \node[font=\tiny, align=center, inner sep=0pt] at (4.52,-2.55) {\textbf{1,035}\\test};
+    % ---------------- Emotion card ----------------
+    \node[setupcard=joycolor, minimum height=3.4cm] at (5.6,0) {};
+    \node[anchor=north west, font=\small\bfseries] at (5.8,-0.15) {\faTwitter\ Emotion};
+    \node[anchor=north east, font=\scriptsize, text=gray] at (10.6,-0.2) {6 classes};
+    \node[setuplab=joycolor] (j) at (5.8,-1.0) {joy};
+    \node[setuplab=sadnesscolor] (s) at ([xshift=4pt]j.east) {sadness};
+    \node[setuplab=angercolor] at ([xshift=4pt]s.east) {anger};
+    \node[setuplab=fearcolor] (f) at (5.8,-1.5) {fear};
+    \node[setuplab=lovecolor] (l) at ([xshift=4pt]f.east) {love};
+    \node[setuplab=surprisecolor] at ([xshift=4pt]l.east) {surprise};
+    \fill[gray!25] (5.8,-2.25) rectangle (9.64,-2.85);
+    \fill[gray!55] (9.64,-2.25) rectangle (10.6,-2.85);
+    \draw[gray] (5.8,-2.25) rectangle (10.6,-2.85);
+    \node[font=\scriptsize] at (7.72,-2.55) {\textbf{16,000} train};
+    \node[font=\tiny, align=center, inner sep=0pt] at (10.12,-2.55) {\textbf{4,000}\\test};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% =====================================================================
+\begin{frame}
+  \frametitle{The Opponent}
+  \vfill
+  \centering
+  \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize}]
+    % the real system prompt (Emotion)
+    \node[draw=llmcolor, fill=llmcolor!5, rounded corners=3pt, text width=9.6cm, inner sep=5pt,
+    font=\scriptsize, align=left] (prompt) at (0,0)
+    {You are a text classifier. Each user message is an English tweet.
+      Label it with the main emotion its author expresses.
+      Answer with exactly one label from:
+      \textcolor{angercolor}{anger}, \textcolor{fearcolor}{fear}, \textcolor{joycolor}{joy},
+    \textcolor{lovecolor}{love}, \textcolor{sadnesscolor}{sadness}, \textcolor{surprisecolor}{surprise}.};
+    \node[font=\tiny, text=llmcolor, anchor=south west, inner sep=1pt] at (prompt.north west) {\faTerminal\ system prompt};
+    % one tweet in, one label out
+    \node[pbox=llmcolor, minimum width=2.6cm] (claude) at (0,-1.9) {\faRobot\ \textbf{Claude}\\Sonnet 5.5};
+    \node[atok=sadnesscolor, anchor=east] (tw) at ([xshift=-0.6cm]claude.west) {i look and feel miserable};
+    \node[atok=sadnesscolor, anchor=west] (out) at ([xshift=0.6cm]claude.east) {sadness};
+    \draw[parrow] (tw) -- (claude);
+    \draw[parrow, llmcolor] (claude) -- (out);
+    \draw[llmcolor, densely dashed, thin] (prompt.south) -- (claude.north);
+    \node[font=\tiny, text=gray, below=2pt of claude] {zero-shot \,$\cdot$\, low effort \,$\cdot$\, 1 request per text};
+    % who sees what
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% =====================================================================
+\begin{frame}
+  \frametitle{What We Measured}
+  \vfill
+  \centering
+  \begin{tikzpicture}[
+      setupicon/.style={font=\Huge, minimum width=1.6cm, minimum height=1.5cm},
+      setupwhat/.style={font=\small\bfseries, anchor=north},
+      setuphow/.style={font=\scriptsize, text=gray!80!black, anchor=north, align=center},
+    ]
+    % accuracy
+    \node[setupicon, text=goodcolor] (acc) at (0,0) {\faBullseye};
+    \node[setupwhat] (accw) at (0,-0.9) {accuracy};
+    \node[setuphow] at (accw.south) {held-out test split\\4,000 / 1,035 texts};
+    % local latency
+    {
+      \node[setupicon, text=svmcolor] (loc) at (2.75,0) {\faLaptop};
+      \node[setupwhat] (locw) at (2.75,-0.9) {local latency};
+      \node[setuphow] at (locw.south) {one text at a time\\mean of 100 texts\\M2 Pro laptop};
+    }
+    % Claude latency
+    {
+      \node[setupicon, text=llmcolor] (cl) at (5.5,0) {\faCloud};
+      \node[setupwhat] (clw) at (5.5,-0.9) {Claude latency};
+      \node[setuphow] at (clw.south) {model time\\per request\\incl.\ network};
+    }
+    % cost
+    {
+      \node[setupicon, text=black!70] (cost) at (8.25,0) {\faDollarSign};
+      \node[setupwhat] (costw) at (8.25,-0.9) {cost};
+      \node[setuphow] at (costw.south) {Claude: tokens\\at API list price\\local: \$0 per call};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+% 05-results
+% ======================================================================
+
+\section*{Results}
+
+% *** Results section helpers (prefix: res) ***
+% Numbers: data/results_{emotion,sms_spam}.csv, written by scripts/05-results_data.py from ~/grad/LLSVM/results.
+\pgfplotsset{
+  % one bar per \addplot, all in the same slot grid (no automatic side-by-side shift)
+  res bar/.style={fill=#1, draw=none, bar shift=0pt},
+  % accuracy bar chart: category axis, value printed on top of each bar
+  res acc/.style={
+    width=0.92\textwidth, height=0.74\textheight,
+    ybar, bar width=20pt,
+    axis lines*=left, ymajorgrids, grid style={gray!20},
+    ylabel={accuracy (\%)}, ylabel style={font=\footnotesize},
+    yticklabel style={font=\scriptsize},
+    xticklabel style={align=center, font=\scriptsize},
+    x tick label as interval=false, major x tick style={draw=none},
+    nodes near coords, point meta=explicit symbolic,
+    nodes near coords style={font=\footnotesize\bfseries},
+    clip=false,
+  },
+  % keep only the rows of a CSV whose column #1 equals #2
+  res only/.style 2 args={
+    x filter/.code={\edef\resA{\thisrow{#1}}\edef\resB{#2}\ifx\resA\resB\else\def\pgfmathresult{inf}\fi},
+  },
+  % one Pareto panel
+  res pareto/.style={
+    xmode=log, xmin=3, xmax=6000,
+    xtick={10,100,1000}, xticklabels={10,100,{1,000}},
+    log ticks with fixed point, xminorticks=false,
+    xlabel={ms per text (log scale)},
+    label style={font=\scriptsize}, ticklabel style={font=\scriptsize},
+    title style={font=\footnotesize\bfseries, anchor=base, yshift=4pt},
+    axis lines*=left, grid=major, grid style={gray!20},
+    unbounded coords=discard, clip=false,
+  },
+  res pt/.style={only marks, mark=*, mark size=2pt, draw=white, line width=0.3pt, fill=#1},
+}
+% Claude's accuracy as a dashed reference line across a bar chart: \resClaudeLine{<y>}{<first category>}
+\newcommand{\resClaudeLine}[2]{%
+  \draw[llmcolor, dashed, thick] ({rel axis cs:0,0}|-{axis cs:#2,#1}) -- ({rel axis cs:1,0}|-{axis cs:#2,#1})
+node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
+\tikzset{rescost/.style={draw=#1, fill=#1!8, very thick, rounded corners=6pt, minimum width=4.6cm, minimum height=4.4cm}}
+% "//" axis-break mark on the y axis, near its bottom
+\newcommand{\resAxisBreak}{%
+  \fill[white] ([xshift=-4pt]rel axis cs:0,0.035) rectangle ([xshift=4pt]rel axis cs:0,0.075);
+  \draw[thin] ([xshift=-4pt,yshift=-1.5pt]rel axis cs:0,0.04) -- ([xshift=4pt,yshift=1.5pt]rel axis cs:0,0.04)
+([xshift=-4pt,yshift=-1.5pt]rel axis cs:0,0.07) -- ([xshift=4pt,yshift=1.5pt]rel axis cs:0,0.07);}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \frametitle{SMS Spam: A Tie}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[res acc,
+        ymin=85, ymax=100.5, ytick={90,95,100}, yticklabels={90,95,100},
+        symbolic x coords={maj,cl,mini,gem},
+        xtick={maj,cl,mini,gem}, enlarge x limits=0.16,
+        xticklabels={Majority, {\color{llmcolor}Claude}\\{\color{llmcolor}Sonnet 5.5}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}linear SVM}, {\color{svmcolor}Gemma}\\{\color{svmcolor}RBF SVM}},
+      ]
+      \addplot[res bar=gray!45] coordinates {(maj,87.3) [87.3]};
+      \addplot[res bar=svmcolor!55] coordinates {(mini,98.8) [98.8]};
+      \addplot[res bar=svmcolor] coordinates {(gem,99.5) [99.5]};
+      \only<2->{\addplot[res bar=llmcolor] coordinates {(cl,98.8) [98.8]};}
+      \resAxisBreak
+    \end{axis}
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \frametitle{Emotion: Not a Tie}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[res acc,
+        ymin=0, ymax=85, ytick={0,25,50,75}, yticklabels={0,25,50,75},
+        symbolic x coords={maj,cl,lr,mini,gem}, xmin=maj, xmax=gem,
+        xtick={maj,cl,lr,mini,gem}, enlarge x limits=0.13,
+        xticklabels={Majority, {\color{llmcolor}Claude}\\{\color{llmcolor}Sonnet 5.5}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}logistic reg.}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}RBF SVM}, {\color{svmcolor}Gemma}\\{\color{svmcolor}RBF SVM}},
+      ]
+      \addplot[res bar=gray!45] coordinates {(maj,35.0) [35.0]};
+      \addplot[res bar=llmcolor] coordinates {(cl,60.3) [60.3]};
+      \only<2->{\addplot[res bar=svmcolor!35] coordinates {(lr,69.0) [69.0]};}
+      \only<3->{\addplot[res bar=svmcolor!55] coordinates {(mini,74.6) [74.6]};}
+      \only<3->{\addplot[res bar=svmcolor] coordinates {(gem,74.7) [74.7]};}
+      \resClaudeLine{60.3}{maj}
+    \end{axis}
+  \end{tikzpicture}
+  \vfill
+  \uncover<2->{\textcolor{svmcolor}{even plain logistic regression wins}}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \frametitle{Speed}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        width=\textwidth, height=0.72\textheight,
+        xbar, bar width=8pt,
+        xmode=log, xmin=1, xmax=30000, log origin=infty,
+        xtick={1,10,100,1000,10000}, xticklabels={1,10,100,{1,000},{10,000}},
+        log ticks with fixed point, xminorticks=false,
+        xlabel={ms per text (log scale)}, label style={font=\footnotesize},
+        xticklabel style={font=\scriptsize},
+        symbolic y coords={cl,gem,mini}, ymin=cl, ymax=mini, ytick={cl,gem,mini}, enlarge y limits=0.28,
+        yticklabels={{\color{llmcolor}Claude}, {\color{svmcolor}Gemma}\\{\color{svmcolor}+ SVM}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}+ SVM}},
+        yticklabel style={align=center, font=\scriptsize},
+        major y tick style={draw=none},
+        axis lines*=left, xmajorgrids, grid style={gray!20},
+        nodes near coords, point meta=explicit symbolic,
+        nodes near coords style={font=\scriptsize, anchor=west},
+        clip=false,
+      ]
+      % upper bar of each pair: SMS Spam, lower bar: Emotion
+      \addplot[fill=svmcolor!55, draw=none, bar shift=5pt] coordinates {(5.0,mini) [SMS 5.0 ms]};
+      \addplot[fill=svmcolor!55, draw=none, bar shift=-5pt] coordinates {(6.6,mini) [Emotion 6.6 ms]};
+      \addplot[fill=svmcolor, draw=none, bar shift=5pt] coordinates {(30.2,gem) [SMS 30.2 ms]};
+      \addplot[fill=svmcolor, draw=none, bar shift=-5pt] coordinates {(32.5,gem) [Emotion 32.5 ms]};
+      \only<2->{
+        \addplot[fill=llmcolor, draw=none, bar shift=5pt] coordinates {(1788,cl) [SMS 1{,}788 ms]};
+        \addplot[fill=llmcolor, draw=none, bar shift=-5pt] coordinates {(1533,cl) [Emotion 1{,}533 ms]};
+      }
+      \only<3->{
+        \node[font=\huge\bfseries, text=svmcolor, anchor=north east] (big) at (rel axis cs:0.97,0.95) {47--360$\times$};
+        \node[font=\large\bfseries, text=svmcolor, anchor=north] at ([yshift=-2pt]big.south) {faster};
+      }
+    \end{axis}
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \frametitle{Accuracy vs.\ Speed}
+  \centering
+  \begin{tikzpicture}
+    \begin{groupplot}[
+        group style={group size=2 by 1, horizontal sep=1.0cm},
+        width=0.55\textwidth, height=0.66\textheight,
+        res pareto,
+      ]
+      \nextgroupplot[title=Emotion, ymin=48, ymax=78, ytick={50,60,70}, yticklabels={50,60,70}, ylabel={accuracy (\%)},
+        legend to name=resParetoLegend, legend columns=4,
+      legend style={draw=none, font=\scriptsize, /tikz/every even column/.append style={column sep=8pt}}]
+      \addplot[thick, dashed, black!60, const plot mark left, forget plot]
+      coordinates {(5.30,69.17) (6.59,74.60) (32.49,74.70) (6000,74.70)};
+      \addplot[res pt=minilmcolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{MiniLM}] {data/results_emotion.csv};
+      \addlegendentry{MiniLM + classifier}
+      \addplot[res pt=gemmacolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{Gemma}] {data/results_emotion.csv};
+      \addlegendentry{Gemma + classifier}
+      \addplot[res pt=llmcolor, mark size=3pt] coordinates {(1533.02,60.32)};
+      \addlegendentry{Claude}
+      \addlegendimage{thick, dashed, black!60}
+      \addlegendentry{Pareto frontier}
+      \node[font=\tiny, anchor=south] at (axis cs:6.59,74.60) {RBF};
+      \node[font=\tiny, anchor=south] at (axis cs:32.49,74.70) {RBF};
+      \node[font=\scriptsize\bfseries, text=llmcolor, anchor=north] at (axis cs:1533.02,59.3) {Claude};
+      \draw[badcolor, very thick] (axis cs:1533.02,60.32) circle[radius=7pt];
+      \draw[-{Stealth[length=5pt]}, thick, goodcolor] (rel axis cs:0.92,0.06) -- node[sloped, below, font=\scriptsize\bfseries] {better} (rel axis cs:0.62,0.30);
+
+      \nextgroupplot[title=SMS Spam, ymin=93, ymax=100.2, ytick={94,96,98,100}, yticklabels={94,96,98,100}]
+      \addplot[thick, dashed, black!60, const plot mark left, forget plot]
+      coordinates {(4.96,98.84) (30.16,99.52) (6000,99.52)};
+      \addplot[res pt=minilmcolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{MiniLM}] {data/results_sms_spam.csv};
+      \addplot[res pt=gemmacolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{Gemma}] {data/results_sms_spam.csv};
+      \addplot[res pt=llmcolor, mark size=3pt] coordinates {(1788.20,98.84)};
+      \node[font=\tiny, anchor=south east] at (axis cs:4.96,98.84) {SVM};
+      \node[font=\tiny, anchor=south] at (axis cs:30.16,99.52) {RBF};
+      \node[font=\scriptsize\bfseries, text=llmcolor, anchor=north] at (axis cs:1788.20,98.5) {Claude};
+      \draw[badcolor, very thick] (axis cs:1788.20,98.84) circle[radius=7pt];
+      \draw[-{Stealth[length=5pt]}, thick, goodcolor] (rel axis cs:0.92,0.06) -- node[sloped, below, font=\scriptsize\bfseries] {better} (rel axis cs:0.62,0.30);
+    \end{groupplot}
+  \end{tikzpicture}
+  \par\smallskip
+  \pgfplotslegendfromname{resParetoLegend}
+  \vfill
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \frametitle{Cost}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \node[rescost=llmcolor] (llm) at (-2.9,0) {};
+    \node[font=\Huge, text=llmcolor] at ([yshift=-1.0cm]llm.north) {\faRobot};
+    \node[font=\footnotesize\bfseries, text=llmcolor] at ([yshift=0.15cm]llm.center) {Claude Sonnet 5.5 API};
+    \node[font=\LARGE\bfseries] at ([yshift=-0.55cm]llm.center) {$\geq\,\sim$\$200};
+    \node[font=\scriptsize] at ([yshift=-1.1cm]llm.center) {per 1M texts};
+    \node[font=\scriptsize, text=gray] at ([yshift=-1.65cm]llm.center) {(Haiku: $\sim$\$10)};
+
+    \uncover<2->{
+      \node[rescost=svmcolor] (svm) at (2.9,0) {};
+      \node[font=\Huge, text=svmcolor] at ([yshift=-1.0cm]svm.north) {\faLaptop};
+      \node[font=\footnotesize\bfseries, text=svmcolor] at ([yshift=0.15cm]svm.center) {embed + SVM, local};
+      \node[font=\LARGE\bfseries] at ([yshift=-0.55cm]svm.center) {\$0};
+      \node[font=\scriptsize] at ([yshift=-1.1cm]svm.center) {per call};
+    }
+    \uncover<3->{
+      \node[font=\footnotesize, text=svmcolor, anchor=north] at ([yshift=-0.35cm]svm.south)
+      {\faClock\ train: $\sim$30 s on 16{,}000 texts};
+    }
+    % keep the picture's size fixed across overlays
+    \path ([yshift=-1.0cm]llm.south) -- ([yshift=-1.0cm]svm.south);
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+% ======================================================================
+% 07-close
+% ======================================================================
+
+\section*{Takeaways}
+
+% Decision guide: one row per question, LLM answer left, LLSVM answer right
+\tikzset{
+  wcell/.style={draw=#1, fill=#1!8, thick, rounded corners=4pt, minimum width=4.8cm,
+    minimum height=0.68cm, text width=4.6cm, align=center, font=\small,
+  execute at begin node={\hyphenpenalty=10000}},
+  whead/.style={font=\normalsize\bfseries, text=#1},
+}
+\begin{frame}
+  \frametitle{When to Reach for an LLM}
+  \vfill
+  \centering
+  \begin{tikzpicture}
+    \node[whead=llmcolor] at (-2.9, 0.6) {\faRobot\ Reach for an LLM};
+    \node[whead=svmcolor] at (2.9, 0.6) {\faLaptop\ Reach for LLSVM};
+    \foreach \y/\icon/\l/\r in {
+      0/\faDatabase/{no labeled data}/{labeled examples},
+      -0.85/\faTags/{categories change often}/{a fixed set of labels},
+      -1.7/\faLayerGroup/{a handful of texts}/{hundreds to millions of texts},
+    -2.55/\faLock/{data can leave your servers}/{data must stay in-house}} {
+      \node[wcell=llmcolor] at (-2.9, \y) {\l};
+      \node[font=\small, text=gray] at (0, \y) {\icon};
+      \node[wcell=svmcolor] at (2.9, \y) {\r};
+    }
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Before You Call an LLM}
+  \vfill
+  \centering
+  {\LARGE\bfseries Try an \textcolor{svmcolor}{SVM} first.\par}
+  \vfill
+  \begin{tikzpicture}[
+      tk/.style={draw=svmcolor, fill=svmcolor!8, thick, rounded corners=4pt,
+      minimum width=3cm, minimum height=1.9cm, align=center},
+    ]
+    \node[tk] (acc) at (0, 0) {{\Large\faBullseye}\\[3pt]{\large\bfseries $\ge$ accuracy}\\{\scriptsize 2 of 2 datasets}};
+    \node[tk] (spd) at (3.6, 0) {{\Large\faBolt}\\[3pt]{\large\bfseries 47--360$\times$}\\{\scriptsize faster per text}};
+    \node[tk] (cst) at (7.2, 0) {{\Large\faDollarSign}\\[3pt]{\large\bfseries \$0}\\{\scriptsize per call}};
+  \end{tikzpicture}
+  \vfill
+\end{frame}
+
+\begin{frame}
+  \frametitle{Thank You}
+  \vfill
+  \centering
+  \qrcode[height=3cm]{https://github.com/GersiD/LLSVM}
+  \par\medskip
+  {\small\faGithub\ \texttt{github.com/GersiD/LLSVM}}
+  \vfill
+  {\Large Questions?}
+  \vfill
+\end{frame}
+
+\end{document}
