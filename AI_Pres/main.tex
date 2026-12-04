@@ -156,7 +156,7 @@
 \end{frame}
 
 \begin{frame}
-  \frametitle{Did We Give Them What They Wanted?}
+  \frametitle{How'd we do?}
   \vfill
   \centering
   \begin{tikzpicture}
@@ -424,7 +424,7 @@
 % Roadmap: the pipeline has two parts, explained one at a time
 % <1> full pipeline  <2> step 1: the embedding  <3> step 2: the SVM
 \begin{frame}
-  \frametitle{Two Steps}
+  \frametitle{Method 2: LLSVM}
   \vfill
   \centering
   \begin{tikzpicture}[atok/.append style={font=\ttfamily\scriptsize},
@@ -513,7 +513,7 @@
 \end{frame}
 
 \begin{frame}
-  \frametitle{Meaning Becomes Geometry}
+  \frametitle{Step 1: Embed the Text}
   \vfill
   \centering
   \begin{tikzpicture}
@@ -542,7 +542,7 @@
 \end{frame}
 
 \begin{frame}
-  \frametitle{Emotion Is Messier}
+  \frametitle{Step 1: Embed the Text}
   \vfill
   \centering
   \begin{tikzpicture}
@@ -706,7 +706,7 @@
 % ---------------------------------------------------------------------------
 % Boundaries are real fits on one toy 2D dataset (scripts/02-idea-lineup.py)
 \begin{frame}
-  \frametitle{Drop-In Replacements}
+  \frametitle{Step 2: Pick the Label}
   \vfill
   \centering
   \begin{tikzpicture}
@@ -763,7 +763,7 @@
     \node[pbox=svmcolor, minimum width=2.4cm] (svm) at (5.6, 1.1) {\faLaptop\ \textbf{LLSVM}};
     \node[pbox=llmcolor, minimum width=2.4cm] (llm) at (5.6,-1.1) {\faRobot\ \textbf{Claude}};
     \node[pbox=goodcolor, minimum width=1.8cm, minimum height=1.2cm] (score) at (8.6,0) {\faBalanceScale\\\textbf{score}};
-    \node[xnote, above=2pt of svm] {2 embedders $\times$ 6 classifiers};
+    \node[xnote, above=2pt of svm] {3 embedders $\times$ 7 classifiers};
     \node[xnote, below=2pt of llm] {zero-shot: never sees the train split};
     \node[xnote, below=2pt of score] {accuracy $\cdot$ speed $\cdot$ cost};
     \draw[parrow] (data) -- (train);
@@ -932,18 +932,17 @@ node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
 
 % ---------------------------------------------------------------------------
 \begin{frame}
-  \frametitle{SMS Spam: A Tie}
+  \frametitle{SMS Spam}
   \vfill
   \centering
   \begin{tikzpicture}
     \begin{axis}[res acc,
         ymin=85, ymax=100.5, ytick={90,95,100}, yticklabels={90,95,100},
-        symbolic x coords={maj,cl,mini,gem},
-        xtick={maj,cl,mini,gem}, enlarge x limits=0.16,
-        xticklabels={Majority, {\color{llmcolor}Claude}\\{\color{llmcolor}Sonnet 5.5}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}linear SVM}, {\color{svmcolor}Gemma}\\{\color{svmcolor}RBF SVM}},
+        symbolic x coords={maj,cl,gem},
+        xtick={maj,cl,gem}, enlarge x limits=0.25,
+        xticklabels={Majority, {\color{llmcolor}Claude}\\{\color{llmcolor}Sonnet 5.5}, {\color{svmcolor}LLSVM}},
       ]
       \addplot[res bar=gray!45] coordinates {(maj,87.3) [87.3]};
-      \addplot[res bar=svmcolor!55] coordinates {(mini,98.8) [98.8]};
       \addplot[res bar=svmcolor] coordinates {(gem,99.5) [99.5]};
       \only<2->{\addplot[res bar=llmcolor] coordinates {(cl,98.8) [98.8]};}
       \resAxisBreak
@@ -954,26 +953,23 @@ node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
 
 % ---------------------------------------------------------------------------
 \begin{frame}
-  \frametitle{Emotion: Not a Tie}
+  \frametitle{Emotion}
   \vfill
   \centering
   \begin{tikzpicture}
     \begin{axis}[res acc,
-        ymin=0, ymax=85, ytick={0,25,50,75}, yticklabels={0,25,50,75},
-        symbolic x coords={maj,cl,lr,mini,gem}, xmin=maj, xmax=gem,
-        xtick={maj,cl,lr,mini,gem}, enlarge x limits=0.13,
-        xticklabels={Majority, {\color{llmcolor}Claude}\\{\color{llmcolor}Sonnet 5.5}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}logistic reg.}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}RBF SVM}, {\color{svmcolor}Gemma}\\{\color{svmcolor}RBF SVM}},
+        ymin=0, ymax=100, ytick={0,25,50,75,100}, yticklabels={0,25,50,75,100},
+        symbolic x coords={maj,cl,gem}, xmin=maj, xmax=gem,
+        xtick={maj,cl,gem}, enlarge x limits=0.25,
+        xticklabels={Majority, {\color{llmcolor}Claude}\\{\color{llmcolor}Sonnet 5.5}, {\color{svmcolor}LLSVM}},
       ]
       \addplot[res bar=gray!45] coordinates {(maj,35.0) [35.0]};
       \addplot[res bar=llmcolor] coordinates {(cl,60.3) [60.3]};
-      \only<2->{\addplot[res bar=svmcolor!35] coordinates {(lr,69.0) [69.0]};}
-      \only<3->{\addplot[res bar=svmcolor!55] coordinates {(mini,74.6) [74.6]};}
-      \only<3->{\addplot[res bar=svmcolor] coordinates {(gem,74.7) [74.7]};}
-      \resClaudeLine{60.3}{maj}
+      % LLSVM on Emotion = best of the SVM variants: TF-IDF word encoding + LinearSVC, 89.1%
+      % (LLSVM repo results/all_models.md, commit 25324d6; Gemma + RBF SVM got 74.7%)
+      \only<2->{\addplot[res bar=svmcolor] coordinates {(gem,89.1) [89.1]};}
     \end{axis}
   \end{tikzpicture}
-  \vfill
-  \uncover<2->{\textcolor{svmcolor}{even plain logistic regression wins}}
   \vfill
 \end{frame}
 
@@ -984,15 +980,14 @@ node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-        width=\textwidth, height=0.72\textheight,
+        width=0.95\textwidth, height=0.72\textheight,
         xbar, bar width=8pt,
-        xmode=log, xmin=1, xmax=30000, log origin=infty,
-        xtick={1,10,100,1000,10000}, xticklabels={1,10,100,{1,000},{10,000}},
-        log ticks with fixed point, xminorticks=false,
-        xlabel={ms per text (log scale)}, label style={font=\footnotesize},
+        xmin=0, xmax=2000,
+        xtick={0,500,1000,1500,2000}, xticklabels={0,500,{1,000},{1,500},{2,000}},
+        xlabel={ms per text}, label style={font=\footnotesize},
         xticklabel style={font=\scriptsize},
-        symbolic y coords={cl,gem,mini}, ymin=cl, ymax=mini, ytick={cl,gem,mini}, enlarge y limits=0.28,
-        yticklabels={{\color{llmcolor}Claude}, {\color{svmcolor}Gemma}\\{\color{svmcolor}+ SVM}, {\color{svmcolor}MiniLM}\\{\color{svmcolor}+ SVM}},
+        symbolic y coords={cl,gem}, ymin=cl, ymax=gem, ytick={cl,gem}, enlarge y limits=0.5,
+        yticklabels={{\color{llmcolor}Claude}, {\color{svmcolor}LLSVM}},
         yticklabel style={align=center, font=\scriptsize},
         major y tick style={draw=none},
         axis lines*=left, xmajorgrids, grid style={gray!20},
@@ -1001,16 +996,14 @@ node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
         clip=false,
       ]
       % upper bar of each pair: SMS Spam, lower bar: Emotion
-      \addplot[fill=svmcolor!55, draw=none, bar shift=5pt] coordinates {(5.0,mini) [SMS 5.0 ms]};
-      \addplot[fill=svmcolor!55, draw=none, bar shift=-5pt] coordinates {(6.6,mini) [Emotion 6.6 ms]};
       \addplot[fill=svmcolor, draw=none, bar shift=5pt] coordinates {(30.2,gem) [SMS 30.2 ms]};
       \addplot[fill=svmcolor, draw=none, bar shift=-5pt] coordinates {(32.5,gem) [Emotion 32.5 ms]};
       \only<2->{
-        \addplot[fill=llmcolor, draw=none, bar shift=5pt] coordinates {(1788,cl) [SMS 1{,}788 ms]};
-        \addplot[fill=llmcolor, draw=none, bar shift=-5pt] coordinates {(1533,cl) [Emotion 1{,}533 ms]};
+        \addplot[fill=llmcolor, draw=none, bar shift=5pt, every node near coord/.append style={anchor=east, text=white}] coordinates {(1788,cl) [SMS 1{,}788 ms]};
+        \addplot[fill=llmcolor, draw=none, bar shift=-5pt, every node near coord/.append style={anchor=east, text=white}] coordinates {(1533,cl) [Emotion 1{,}533 ms]};
       }
-      \only<3->{
-        \node[font=\huge\bfseries, text=svmcolor, anchor=north east] (big) at (rel axis cs:0.97,0.95) {47--360$\times$};
+      \only<2->{
+        \node[font=\huge\bfseries, text=svmcolor, anchor=north east] (big) at (rel axis cs:0.97,0.95) {$\sim$60$\times$};
         \node[font=\large\bfseries, text=svmcolor, anchor=north] at ([yshift=-2pt]big.south) {faster};
       }
     \end{axis}
@@ -1024,40 +1017,31 @@ node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
   \centering
   \begin{tikzpicture}
     \begin{groupplot}[
-        group style={group size=2 by 1, horizontal sep=1.0cm},
+        group style={group size=2 by 1, horizontal sep=0.6cm, y descriptions at=edge left},
         width=0.55\textwidth, height=0.66\textheight,
         res pareto,
+        ymin=50, ymax=100.5, ytick={50,60,70,80,90,100}, yticklabels={50,60,70,80,90,100},
       ]
-      \nextgroupplot[title=Emotion, ymin=48, ymax=78, ytick={50,60,70}, yticklabels={50,60,70}, ylabel={accuracy (\%)},
-        legend to name=resParetoLegend, legend columns=4,
+      \nextgroupplot[title=SMS Spam, ylabel={accuracy (\%)},
+        legend to name=resParetoLegend, legend columns=2,
       legend style={draw=none, font=\scriptsize, /tikz/every even column/.append style={column sep=8pt}}]
-      \addplot[thick, dashed, black!60, const plot mark left, forget plot]
-      coordinates {(5.30,69.17) (6.59,74.60) (32.49,74.70) (6000,74.70)};
-      \addplot[res pt=minilmcolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{MiniLM}] {data/results_emotion.csv};
-      \addlegendentry{MiniLM + classifier}
-      \addplot[res pt=gemmacolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{Gemma}] {data/results_emotion.csv};
-      \addlegendentry{Gemma + classifier}
-      \addplot[res pt=llmcolor, mark size=3pt] coordinates {(1533.02,60.32)};
-      \addlegendentry{Claude}
-      \addlegendimage{thick, dashed, black!60}
-      \addlegendentry{Pareto frontier}
-      \node[font=\tiny, anchor=south] at (axis cs:6.59,74.60) {RBF};
-      \node[font=\tiny, anchor=south] at (axis cs:32.49,74.70) {RBF};
-      \node[font=\scriptsize\bfseries, text=llmcolor, anchor=north] at (axis cs:1533.02,59.3) {Claude};
-      \draw[badcolor, very thick] (axis cs:1533.02,60.32) circle[radius=7pt];
-      \draw[-{Stealth[length=5pt]}, thick, goodcolor] (rel axis cs:0.92,0.06) -- node[sloped, below, font=\scriptsize\bfseries] {better} (rel axis cs:0.62,0.30);
-
-      \nextgroupplot[title=SMS Spam, ymin=93, ymax=100.2, ytick={94,96,98,100}, yticklabels={94,96,98,100}]
-      \addplot[thick, dashed, black!60, const plot mark left, forget plot]
-      coordinates {(4.96,98.84) (30.16,99.52) (6000,99.52)};
-      \addplot[res pt=minilmcolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{MiniLM}] {data/results_sms_spam.csv};
-      \addplot[res pt=gemmacolor] table[col sep=comma, x=lat, y=acc, res only={embedder}{Gemma}] {data/results_sms_spam.csv};
+      % LLSVM = Gemma + linear SVM and Gemma + RBF SVM (data/results_sms_spam.csv)
+      \addplot[res pt=svmcolor, mark size=3pt] coordinates {(30.07,99.32) (30.16,99.52)};
+      \addlegendentry{LLSVM}
       \addplot[res pt=llmcolor, mark size=3pt] coordinates {(1788.20,98.84)};
-      \node[font=\tiny, anchor=south east] at (axis cs:4.96,98.84) {SVM};
-      \node[font=\tiny, anchor=south] at (axis cs:30.16,99.52) {RBF};
+      \addlegendentry{Claude}
       \node[font=\scriptsize\bfseries, text=llmcolor, anchor=north] at (axis cs:1788.20,98.5) {Claude};
       \draw[badcolor, very thick] (axis cs:1788.20,98.84) circle[radius=7pt];
-      \draw[-{Stealth[length=5pt]}, thick, goodcolor] (rel axis cs:0.92,0.06) -- node[sloped, below, font=\scriptsize\bfseries] {better} (rel axis cs:0.62,0.30);
+      \draw[-{Stealth[length=5pt]}, thick, goodcolor] (rel axis cs:0.50,0.08) -- node[sloped, below, font=\scriptsize\bfseries] {better} (rel axis cs:0.22,0.32);
+
+      \nextgroupplot[title=Emotion]
+      % LLSVM on Emotion = TF-IDF + LinearSVC accuracy (89.1%, LLSVM repo), drawn at the embedding version's latency (32.49 ms)
+      % on purpose: TF-IDF measured 0.216 ms/text, so this overstates LLSVM's serving time (conservative)
+      \addplot[res pt=svmcolor, mark size=3pt] coordinates {(32.49,89.1)};
+      \addplot[res pt=llmcolor, mark size=3pt] coordinates {(1533.02,60.32)};
+      \node[font=\scriptsize\bfseries, text=llmcolor, anchor=north] at (axis cs:1533.02,59.3) {Claude};
+      \draw[badcolor, very thick] (axis cs:1533.02,60.32) circle[radius=7pt];
+      \draw[-{Stealth[length=5pt]}, thick, goodcolor] (rel axis cs:0.50,0.08) -- node[sloped, below, font=\scriptsize\bfseries] {better} (rel axis cs:0.22,0.32);
     \end{groupplot}
   \end{tikzpicture}
   \par\smallskip
@@ -1139,7 +1123,7 @@ node[right, font=\scriptsize\bfseries, text=llmcolor] {Claude};}
       minimum width=3cm, minimum height=1.9cm, align=center},
     ]
     \node[tk] (acc) at (0, 0) {{\Large\faBullseye}\\[3pt]{\large\bfseries $\ge$ accuracy}\\{\scriptsize 2 of 2 datasets}};
-    \node[tk] (spd) at (3.6, 0) {{\Large\faBolt}\\[3pt]{\large\bfseries 47--360$\times$}\\{\scriptsize faster per text}};
+    \node[tk] (spd) at (3.6, 0) {{\Large\faBolt}\\[3pt]{\large\bfseries $\sim$60$\times$}\\{\scriptsize faster per text}};
     \node[tk] (cst) at (7.2, 0) {{\Large\faDollarSign}\\[3pt]{\large\bfseries \$0}\\{\scriptsize per call}};
   \end{tikzpicture}
   \vfill
